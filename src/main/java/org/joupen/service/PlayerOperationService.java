@@ -87,6 +87,7 @@ public class PlayerOperationService {
             LocalDateTime now = now();
             boolean alreadyJoined = isAlreadyJoined(after);
             boolean hasCurrentPeriod = hasCurrentPass(after, now);
+            long appliedSeconds = seconds;
 
             if (!alreadyJoined && (after.pendingSecondsOrZero() > 0 || seconds > 0 && !isPassActive(after, now))) {
                 if (seconds > 0) {
@@ -94,7 +95,9 @@ public class PlayerOperationService {
                     after.setPendingSeconds(Math.addExact(after.pendingSecondsOrZero(), seconds));
                     after.setValidUntil(null);
                 } else {
-                    long updated = Math.max(0L, after.pendingSecondsOrZero() + seconds);
+                    long pending = after.pendingSecondsOrZero();
+                    long updated = Math.max(0L, pending + seconds);
+                    appliedSeconds = updated - pending;
                     after.setPendingSeconds(updated);
                     if (updated == 0L && !isPassActive(after, now)) after.setPaid(false);
                 }
@@ -106,7 +109,7 @@ public class PlayerOperationService {
                 after.setValidUntil(base.plusSeconds(seconds));
                 if (!hasCurrentPass(after, now)) after.setPaid(false);
             }
-            return operation(current, after, OperationType.MANUAL_ADJUSTMENT, seconds);
+            return operation(current, after, OperationType.MANUAL_ADJUSTMENT, appliedSeconds);
         });
     }
 

@@ -223,6 +223,20 @@ class PlayerOperationServiceTest {
     }
 
     @Test
+    void clampedPendingAdjustmentRecordsActualDeltaSoUndoRestoresOnlyRemovedDuration() {
+        var fresh = at("2026-08-01T12:00:00Z");
+        fresh.grant("Newbie", Duration.ofDays(1), OperationType.GIFT, metadata);
+
+        var adjusted = fresh.adjust("Newbie", Duration.ofDays(-30), metadata);
+        assertEquals(0L, adjusted.operation().getAfter().pendingSecondsOrZero());
+        assertEquals(-Duration.ofDays(1).getSeconds(), adjusted.operation().getDurationSeconds());
+
+        var undone = fresh.undo("Newbie", adjusted.operation().getId(), metadata);
+        assertEquals(Duration.ofDays(1).getSeconds(), undone.operation().getAfter().pendingSecondsOrZero());
+        assertEquals(Duration.ofDays(1).getSeconds(), undone.operation().getDurationSeconds());
+    }
+
+    @Test
     void invalidAmountsAndWindowsDoNotCreateHistory() {
         assertThrows(OperationException.class, () -> service.adjust("Player", Duration.ZERO, metadata));
         assertThrows(OperationException.class, () -> service.adjust("Player", Duration.ofDays(-1), metadata));
