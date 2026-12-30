@@ -15,6 +15,7 @@ import org.joupen.domain.OperationResult;
 import org.joupen.domain.OperationType;
 import org.joupen.repository.PlayerRepository;
 import org.joupen.service.AccessDecision;
+import org.joupen.service.GlobalAccessWindowService;
 import org.joupen.service.PlayerAccessService;
 import org.joupen.service.PlayerOperationService;
 import org.joupen.service.GiftQueueFile;
@@ -25,6 +26,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -40,17 +42,39 @@ public class PlayerJoinEventHandler implements Listener {
     private final PlayerRepository playerRepository;
     private final PlayerAccessService playerAccessService;
     private final PlayerOperationService operations;
+    private final GlobalAccessWindowService globalAccessWindowService;
     private final Path giftsFile;
+    private final Clock clock;
 
     public PlayerJoinEventHandler(PlayerRepository playerRepository) {
         this(playerRepository, Paths.get("plugins/joupen/gifts.txt"));
     }
 
     public PlayerJoinEventHandler(PlayerRepository playerRepository, Path giftsFile) {
+        this(playerRepository, new PlayerAccessService(), new PlayerOperationService(playerRepository),
+                null, giftsFile, Clock.systemDefaultZone());
+    }
+
+    public PlayerJoinEventHandler(PlayerRepository playerRepository,
+                                  PlayerAccessService playerAccessService,
+                                  PlayerOperationService operations,
+                                  Path giftsFile,
+                                  Clock clock) {
+        this(playerRepository, playerAccessService, operations, null, giftsFile, clock);
+    }
+
+    public PlayerJoinEventHandler(PlayerRepository playerRepository,
+                                  PlayerAccessService playerAccessService,
+                                  PlayerOperationService operations,
+                                  GlobalAccessWindowService globalAccessWindowService,
+                                  Path giftsFile,
+                                  Clock clock) {
         this.playerRepository = playerRepository;
-        this.playerAccessService = new PlayerAccessService();
-        this.operations = new PlayerOperationService(playerRepository);
+        this.playerAccessService = playerAccessService;
+        this.operations = operations;
+        this.globalAccessWindowService = globalAccessWindowService;
         this.giftsFile = giftsFile;
+        this.clock = clock;
     }
 
     @EventHandler
@@ -77,8 +101,9 @@ public class PlayerJoinEventHandler implements Listener {
         }
 
         boolean hasPlayedBefore = Bukkit.getOfflinePlayer(player.getUniqueId()).hasPlayedBefore();
-        LocalDateTime now = LocalDateTime.now();
-        AccessDecision decision = playerAccessService.evaluate(optionalEntity, hasPlayedBefore, now);
+        LocalDateTime now = LocalDateTime.now(clock);
+        boolean globalWindowActive = globalAccessWindowService != null && globalAccessWindowService.isActive(now);
+        AccessDecision decision = playerAccessService.evaluate(optionalEntity, hasPlayedBefore, globalWindowActive, now);
 
         if (decision == AccessDecision.APPROVAL_REQUIRED) {
             playerLoginEvent.disallow(
@@ -118,7 +143,7 @@ public class PlayerJoinEventHandler implements Listener {
         }
 
         PlayerEntity playerEntity = optionalEntity.get();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         boolean hasPlayedBefore = player.hasPlayedBefore();
 
         // Обновляем UUID и активируем pending-проходку при фактическом входе
@@ -133,7 +158,8 @@ public class PlayerJoinEventHandler implements Listener {
                     playerEntity.getName(), player.getUniqueId());
         }
 
-        if (playerAccessService.shouldGrantTemporaryBonus(playerEntity, now)) {
+        boolean globalWindowActive = globalAccessWindowService != null && globalAccessWindowService.isActive(now);
+        if (playerAccessService.shouldGrantTemporaryBonus(playerEntity, globalWindowActive, now)) {
             operations.bindOnTemporaryAccess(playerEntity.getName(), player.getUniqueId(), now);
         }
     }

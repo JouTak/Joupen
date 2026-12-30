@@ -213,17 +213,35 @@ public class PlayerOperationService {
         });
     }
 
-    public OperationResult bindOnTemporaryAccess(String name, UUID uuid, LocalDateTime now){
-        OperationMetadata metadata = new OperationMetadata(null, "temporary-login", name, uuid.toString() + ":" + now.toLocalDate());
-        return apply(name, metadata, "WINDOW_JOIN:" + uuid + ":" + now.toLocalDate(), (current, history) -> {
-            PlayerEntity after = current.map(PlayerOperation::snapshot).orElseThrow(() -> new OperationException("player-not-found"));
-            after.setValidUntil(after.getValidUntil().plusDays(1));
-            LocalDateTime nextDay = now.toLocalDate().plusDays(1).atStartOfDay();
+    public OperationResult bindOnTemporaryAccess(String name, UUID uuid) {
+        return bindOnTemporaryAccess(name, uuid, now());
+    }
 
-            after.setTemporaryAccessFrom(nextDay.isBefore(after.getTemporaryAccessUntil())
-                    ? nextDay
-                    : after.getTemporaryAccessUntil()
-            );
+    public OperationResult bindOnTemporaryAccess(String name, UUID uuid, LocalDateTime now) {
+        validateName(name);
+        if (uuid == null || now == null) throw new OperationException("invalid-arguments");
+        LocalDateTime effectiveNow = now.withNano(0);
+        String externalId = uuid + ":" + effectiveNow.toLocalDate();
+        OperationMetadata metadata = new OperationMetadata(null, "temporary-login", name, externalId);
+        String request = "WINDOW_JOIN:" + externalId;
+
+        Optional<PlayerOperation> existing = repo.findOperationByExternalKey(metadata.externalKey());
+        if (existing.isPresent()) {
+            PlayerOperation operation = existing.get();
+            if (operation.getType() == OperationType.TEMPORARY_BONUS) {
+                return new OperationResult(operation, false);
+            }
+            return OperationResult.duplicate(operation, request);
+        }
+
+        return repo.applyOperation(name, metadata, request, (current, history) -> {
+            PlayerEntity after = current.map(PlayerOperation::snapshot)
+                    .orElseThrow(() -> new OperationException("player-not-found"));
+            LocalDateTime base = after.getValidUntil();
+            if (base == null || base.isBefore(effectiveNow)) {
+                base = effectiveNow;
+            }
+            after.setValidUntil(base.plusDays(1));
             return operation(current, after, OperationType.TEMPORARY_BONUS, 86400);
         });
     }

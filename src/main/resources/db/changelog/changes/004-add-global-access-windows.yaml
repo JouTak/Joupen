@@ -1,0 +1,52 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-add-global-access-windows
+      author: joutak
+      changes:
+        - createTable:
+            tableName: global_access_windows
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+              - column:
+                  name: starts_at
+                  type: DATETIME
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ends_at
+                  type: DATETIME
+                  constraints:
+                    nullable: false
+              - column:
+                  name: closed_at
+                  type: DATETIME
+              - column:
+                  name: reason
+                  type: VARCHAR(1000)
+              - column:
+                  name: created_by
+                  type: VARCHAR(128)
+              - column:
+                  name: created_at
+                  type: DATETIME
+                  constraints:
+                    nullable: false
+              - column:
+                  name: closed_by
+                  type: VARCHAR(128)
+              - column:
+                  name: close_reason
+                  type: VARCHAR(1000)
+        - createIndex:
+            tableName: global_access_windows
+            indexName: idx_global_access_windows_active
+            columns:
+              - column:
+                  name: closed_at
+              - column:
+                  name: ends_at

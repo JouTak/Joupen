@@ -12,14 +12,20 @@ import org.joupen.events.PlayerProlongedEvent;
 import org.joupen.events.StartupLoginGuard;
 import org.joupen.events.listeners.PlayerProlongedBroadcastListener;
 import org.joupen.messaging.Messaging;
+import org.joupen.repository.GlobalAccessWindowRepository;
+import org.joupen.repository.GlobalAccessWindowRepositoryFactory;
 import org.joupen.repository.PlayerRepository;
 import org.joupen.repository.PlayerRepositoryFactory;
+import org.joupen.service.GlobalAccessWindowService;
+import org.joupen.service.PlayerAccessService;
 import org.joupen.service.PlayerService;
 import org.joupen.service.ScheduledGiftService;
 import org.joupen.utils.EventUtils;
 import org.joupen.utils.JoupenProperties;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Clock;
 
 @Getter
 @Slf4j
@@ -27,10 +33,12 @@ public class JoupenPlugin extends JavaPlugin {
     @Getter
     private static JoupenPlugin instance;
     private PlayerRepository playerRepository;
+    private GlobalAccessWindowRepository globalAccessWindowRepository;
     private DatabaseManager databaseManager;
     private TransactionManager transactionManager;
     private ScheduledGiftService scheduledGiftService;
     private PlayerService playerService;
+    private GlobalAccessWindowService globalAccessWindowService;
     private StartupLoginGuard startupLoginGuard;
 
     @Override
@@ -57,6 +65,7 @@ public class JoupenPlugin extends JavaPlugin {
                 transactionManager = new TransactionManager(databaseManager);
             }
             this.playerRepository = PlayerRepositoryFactory.getPlayerRepository(transactionManager);
+            this.globalAccessWindowRepository = GlobalAccessWindowRepositoryFactory.getRepository(transactionManager);
 
             log.info("Using profile with repository {}", playerRepository.getClass().getSimpleName());
         } catch (Exception e) {
@@ -68,11 +77,22 @@ public class JoupenPlugin extends JavaPlugin {
             Messaging.initialize();
             org.joupen.utils.ReflectionUtils.init();
 
-            new JoupenCommand(playerRepository, transactionManager);
-            Bukkit.getPluginManager().registerEvents(new PlayerJoinEventHandler(playerRepository), this);
+            playerService = new PlayerService(playerRepository);
+            globalAccessWindowService = new GlobalAccessWindowService(globalAccessWindowRepository);
+            new JoupenCommand(playerRepository, transactionManager, playerService, globalAccessWindowService);
+            Bukkit.getPluginManager().registerEvents(
+                    new PlayerJoinEventHandler(
+                            playerRepository,
+                            new PlayerAccessService(),
+                            playerService.getOperations(),
+                            globalAccessWindowService,
+                            Paths.get("plugins/joupen/gifts.txt"),
+                            Clock.systemDefaultZone()
+                    ),
+                    this
+            );
 
             EventUtils.register(PlayerProlongedEvent.class, new PlayerProlongedBroadcastListener());
-            playerService = new PlayerService(playerRepository);
             Path scheduledGiftsPath = this.getDataFolder().toPath().resolve("scheduled-gifts.txt");
             scheduledGiftService = new ScheduledGiftService(this, playerService, scheduledGiftsPath);
             scheduledGiftService.start();

@@ -34,6 +34,8 @@ public class HelpCommand implements GameCommand {
             text
                     .append(Component.text("/joupen approve <player> [reason]", NamedTextColor.GREEN)).appendNewline()
                     .append(Component.text("- подтвердить игрока.", NamedTextColor.DARK_GREEN)).appendNewline()
+                    .append(Component.text("/joupen event <open <start> <end>|status|close> [reason]", NamedTextColor.GREEN)).appendNewline()
+                    .append(Component.text("- управлять общим окном доступа на ивент.", NamedTextColor.DARK_GREEN)).appendNewline()
                     .append(Component.text("/joupen prolong <player|all> [duration] [reason]", NamedTextColor.GREEN))
                     .append(Component.text(" - продлить проходочку. Default: 1m", NamedTextColor.DARK_GREEN)).appendNewline()
                     .append(Component.text("/joupen gift <player|all> [duration] [reason]", NamedTextColor.GREEN))

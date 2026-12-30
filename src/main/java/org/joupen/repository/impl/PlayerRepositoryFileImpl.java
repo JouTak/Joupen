@@ -123,6 +123,16 @@ public class PlayerRepositoryFileImpl implements PlayerRepository {
     }
 
     @Override
+    public Optional<PlayerOperation> findOperationByExternalKey(String externalKey) {
+        if (externalKey == null) return Optional.empty();
+        synchronized (FILE_LOCK) {
+            return readPlayers().stream().flatMap(player -> player.operations.stream())
+                    .filter(operation -> externalKey.equals(operation.getMetadata().externalKey()))
+                    .findFirst();
+        }
+    }
+
+    @Override
     public List<PlayerOperation> findHistory(String name, int limit, int offset) {
         synchronized (FILE_LOCK) {
             return readPlayers().stream().filter(player -> player.getName().equalsIgnoreCase(name))

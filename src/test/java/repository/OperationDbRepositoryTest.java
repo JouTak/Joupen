@@ -200,6 +200,18 @@ class OperationDbRepositoryTest {
         }
     }
 
+    @Test
+    void findOperationByExternalKey_returnsSavedOperationWithoutLockingMutation() {
+        OperationResult saved = apply("request-lookup");
+        String externalKey = new OperationMetadata("Test", "test", "Admin", "request-lookup").externalKey();
+
+        var found = repo.findOperationByExternalKey(externalKey);
+
+        assertTrue(found.isPresent());
+        assertEquals(saved.operation().getId(), found.get().getId());
+        assertTrue(repo.findOperationByExternalKey("missing-key").isEmpty());
+    }
+
     private void runLiquibase(HikariDataSource ds, String changelog) throws Exception {
         var database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(new JdbcConnection(ds.getConnection()));
         try (Liquibase liquibase = new Liquibase(changelog, new ClassLoaderResourceAccessor(), database)) {

@@ -27,6 +27,14 @@ public final class OperationMessages {
             Map.entry("invalid-player", "Укажи ник игрока длиной до 16 символов."),
             Map.entry("pass-not-found", "У игрока нет срока проходки, из которого можно убрать время."),
             Map.entry("invalid-window", "Начало временного доступа должно быть раньше конца."),
+            Map.entry("event-opened", "Общее окно доступа #{id} задано: {from} — {until} ({status}). Причина: {reason}."),
+            Map.entry("event-closed", "Общее окно доступа #{id} закрыто досрочно ({closedAt}). Причина: {reason}."),
+            Map.entry("event-status-active", "Общее окно доступа #{id} активно: {from} — {until} (осталось {remaining}). Открыл: {initiator}. Причина: {reason}."),
+            Map.entry("event-status-scheduled", "Общее окно доступа #{id} запланировано: {from} — {until} (начнётся через {remaining}). Открыл: {initiator}. Причина: {reason}."),
+            Map.entry("event-status-none", "Общее окно доступа сейчас не активно."),
+            Map.entry("event-already-open", "Уже есть активное или запланированное общее окно доступа. Сначала закрой его: /joupen event close."),
+            Map.entry("event-not-open", "Нет активного или запланированного общего окна доступа."),
+            Map.entry("event-end-in-past", "Конец общего окна доступа должен быть в будущем."),
             Map.entry("invalid-page", "Номер страницы должен быть положительным."),
             Map.entry("operation-failed", "Не удалось выполнить операцию. Подробности в логе сервера.")
     );

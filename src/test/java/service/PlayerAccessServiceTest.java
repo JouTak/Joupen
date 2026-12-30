@@ -94,6 +94,36 @@ class PlayerAccessServiceTest {
         assertFalse(service.isPaidActive(player, now));
     }
 
+    @Test
+    void globalWindowAllowsApprovedNewAndExpiredPlayersWithoutBonus() {
+        PlayerEntity newPlayer = approvedPlayer();
+        assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(newPlayer), false, true, now));
+        assertFalse(service.shouldGrantTemporaryBonus(newPlayer, true, now));
+
+        PlayerEntity expiredPlayer = approvedPlayer();
+        expiredPlayer.setValidUntil(now.minusDays(1));
+        assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(expiredPlayer), true, true, now));
+        assertFalse(service.shouldGrantTemporaryBonus(expiredPlayer, true, now));
+    }
+
+    @Test
+    void globalWindowStillRequiresApproval() {
+        assertEquals(AccessDecision.APPROVAL_REQUIRED, service.evaluate(Optional.empty(), false, true, now));
+
+        PlayerEntity unapproved = approvedPlayer();
+        unapproved.setApproved(false);
+        assertEquals(AccessDecision.APPROVAL_REQUIRED, service.evaluate(Optional.of(unapproved), true, true, now));
+    }
+
+    @Test
+    void globalWindowGrantsBonusOnlyToPlayersWithActivePass() {
+        PlayerEntity activePassPlayer = approvedPlayer();
+        activePassPlayer.setValidUntil(now.plusDays(5));
+
+        assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(activePassPlayer), false, true, now));
+        assertTrue(service.shouldGrantTemporaryBonus(activePassPlayer, true, now));
+    }
+
     private PlayerEntity approvedPlayer() {
         PlayerEntity player = new PlayerEntity();
         player.setApproved(true);

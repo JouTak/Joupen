@@ -12,6 +12,8 @@ import org.joupen.messaging.Messaging;
 import org.joupen.messaging.Recipient;
 import org.joupen.messaging.channels.MessageChannel;
 import org.joupen.repository.PlayerRepository;
+import org.joupen.repository.impl.GlobalAccessWindowRepositoryInMemoryImpl;
+import org.joupen.service.GlobalAccessWindowService;
 import org.joupen.utils.TimeUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -239,5 +241,41 @@ public class InfoCommandTest {
         assertFalse(messages.isEmpty());
         assertTrue(messages.get(0).contains("ожидает первого входа"));
         assertTrue(messages.get(0).contains("1m 5d"));
+    }
+
+    @Test
+    void execute_activeGlobalWindow_shouldDisplayEventAccessInsteadOfPersonalWindow() {
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        PlayerEntity entity = new PlayerEntity(1L, UUID.randomUUID(), "TestSender",
+                now.plusDays(10), now.minusDays(5), true, true, now.minusHours(2), now.plusDays(2));
+        PlayerDto dto = PlayerDto.builder()
+                .name("TestSender")
+                .uuid(entity.getUuid())
+                .validUntil(entity.getValidUntil())
+                .lastProlongDate(entity.getLastProlongDate())
+                .approved(true)
+                .temporaryAccessFrom(entity.getTemporaryAccessFrom())
+                .temporaryAccessUntil(entity.getTemporaryAccessUntil())
+                .build();
+
+        when(repo.findByName("TestSender")).thenReturn(Optional.of(entity));
+        when(mapper.entityToDto(entity)).thenReturn(dto);
+
+        GlobalAccessWindowService windowService = new GlobalAccessWindowService(new GlobalAccessWindowRepositoryInMemoryImpl());
+        windowService.open(now.minusHours(1), now.plusDays(3), "Event", "Admin");
+
+        BuildContext ctx = BuildContext.builder()
+                .sender(sender)
+                .args(new String[]{})
+                .playerRepository(repo)
+                .playerMapper(mapper)
+                .globalAccessWindowService(windowService)
+                .build();
+
+        new InfoCommand(ctx).execute();
+
+        assertFalse(messages.isEmpty());
+        assertTrue(messages.get(0).contains("Ивент-доступ:"));
+        assertFalse(messages.get(0).contains("Бесплатный доступ:"));
     }
 }
