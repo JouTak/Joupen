@@ -1,5 +1,7 @@
 package event;
 
+import net.kyori.adventure.text.Component;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.joupen.database.TransactionManager;
 import org.joupen.domain.OperationMetadata;
@@ -112,6 +114,10 @@ public class PlayerJoinEventTest extends BaseTest {
 
         PlayerLoginEvent event = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
         playerJoinEventHandler.playerJoinEvent(event);
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
+        verify(playerRepository, never()).updateByName(any(), eq(TEST_NAME));
+
+        playerJoinEventHandler.onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
 
         // Захват аргументов для updateByName
         ArgumentCaptor<PlayerEntity> playerDtoCaptor = ArgumentCaptor.forClass(PlayerEntity.class);
@@ -131,10 +137,8 @@ public class PlayerJoinEventTest extends BaseTest {
         assertEquals(LocalDateTime.now().withSecond(0).withNano(0),
                 updatedDto.getLastProlongDate().withSecond(0).withNano(0));
 
-        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
-
-        verify(playerRepository).findByUuid(playerUuid);
-        verify(playerRepository, times(2)).findByName(TEST_NAME);
+        verify(playerRepository, times(2)).findByUuid(playerUuid);
+        verify(playerRepository, times(3)).findByName(TEST_NAME);
         verify(playerRepository).applyOperation(eq(TEST_NAME), any(), anyString(), any());
         verifyNoMoreInteractions(playerRepository, transactionManager);
     }
@@ -245,19 +249,20 @@ public class PlayerJoinEventTest extends BaseTest {
 
         PlayerLoginEvent event = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
         playerJoinEventHandler.playerJoinEvent(event);
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
+        playerJoinEventHandler.onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
 
         ArgumentCaptor<PlayerEntity> playerCaptor = ArgumentCaptor.forClass(PlayerEntity.class);
         verify(playerRepository).updateByName(playerCaptor.capture(), eq(TEST_NAME));
         PlayerEntity updatedPlayer = playerCaptor.getValue();
 
-        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
         assertEquals(playerUuid, updatedPlayer.getUuid());
         assertEquals(validUntil, updatedPlayer.getValidUntil());
         assertEquals(lastProlongDate, updatedPlayer.getLastProlongDate());
     }
 
     @Test
-    void newApprovedPlayerWithPendingPass_activatesFullAccumulatedDurationOnFirstLogin(@TempDir Path tempDir) {
+    void newApprovedPlayerWithPendingPass_activatesFullAccumulatedDurationOnlyOnActualJoin(@TempDir Path tempDir) {
         org.joupen.utils.JoupenProperties.playersFilepath = tempDir.resolve("players.json").toString();
         PlayerRepositoryFileImpl realRepo = new PlayerRepositoryFileImpl();
         Clock grantClock = Clock.fixed(Instant.parse("2026-08-01T12:00:00Z"), ZoneOffset.UTC);
@@ -272,7 +277,15 @@ public class PlayerJoinEventTest extends BaseTest {
         PlayerLoginEvent event = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
         realHandler.playerJoinEvent(event);
 
+        // PlayerLoginEvent allows the login, but does NOT consume pending if another listener rejects later
         assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
+        PlayerEntity stillPending = realRepo.findByName(TEST_NAME).orElseThrow();
+        assertEquals(Duration.ofDays(37).getSeconds(), stillPending.pendingSecondsOrZero());
+        assertEquals(null, stillPending.getValidUntil());
+
+        // Actual PlayerJoinEvent activates the full accumulated pending pass
+        realHandler.onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
+
         PlayerEntity activated = realRepo.findByUuid(player.getUniqueId()).orElseThrow();
         assertTrue(activated.getHasJoined());
         assertEquals(0L, activated.pendingSecondsOrZero());

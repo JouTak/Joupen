@@ -7,6 +7,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.joupen.domain.PlayerEntity;
 import org.joupen.domain.OperationMetadata;
@@ -95,30 +96,46 @@ public class PlayerJoinEventHandler implements Listener {
             return;
         }
 
-        PlayerEntity playerEntity = optionalEntity.orElseThrow();
+        playerLoginEvent.allow();
+    }
 
-        // Обновляем UUID и активируем pending-проходку при первом входе
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        try {
+            handleActualJoin(event.getPlayer());
+        } catch (RuntimeException e) {
+            log.error("Failed to finalize login for {}", event.getPlayer().getName(), e);
+        }
+    }
+
+    private void handleActualJoin(Player player) {
+        Optional<PlayerEntity> optionalEntity = playerRepository.findByUuid(player.getUniqueId());
+        if (optionalEntity.isEmpty()) {
+            optionalEntity = playerRepository.findByName(player.getName());
+        }
+        if (optionalEntity.isEmpty()) {
+            return;
+        }
+
+        PlayerEntity playerEntity = optionalEntity.get();
+        LocalDateTime now = LocalDateTime.now();
+        boolean hasPlayedBefore = player.hasPlayedBefore();
+
+        // Обновляем UUID и активируем pending-проходку при фактическом входе
         UUID uuid = playerEntity.getUuid();
         boolean needsBind = !playerEntity.hasJoinedOrBound()
                 || uuid.equals(INITIAL_UUID.getUuid())
                 || playerEntity.pendingSecondsOrZero() > 0;
         if (needsBind) {
-            try {
-                OperationResult bindResult = operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
-                playerEntity = bindResult.operation().getAfter();
-                log.info("Updated UUID for player {} to {}",
-                        playerEntity.getName(), player.getUniqueId());
-            } catch (Exception e) {
-                log.error("Failed to update player {} in repository: {}", playerEntity.getName(), e.getMessage());
-                throw new RuntimeException("Failed to update player data", e);
-            }
+            OperationResult bindResult = operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
+            playerEntity = bindResult.operation().getAfter();
+            log.info("Updated UUID for player {} to {}",
+                    playerEntity.getName(), player.getUniqueId());
         }
 
         if (playerAccessService.shouldGrantTemporaryBonus(playerEntity, now)) {
             operations.bindOnTemporaryAccess(playerEntity.getName(), player.getUniqueId(), now);
         }
-
-        playerLoginEvent.allow();
     }
 
     /**
