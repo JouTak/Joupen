@@ -67,12 +67,28 @@ public class DatabaseSchemaManager {
                         KEY idx_player_operations_player (player_id, id)
                     )
                     """);
-            addIndex(connection, statement, "uq_player_operations_external_key",
+            addIndex(connection, statement, "player_operations", "uq_player_operations_external_key",
                     "CREATE UNIQUE INDEX uq_player_operations_external_key ON player_operations (external_key)");
-            addIndex(connection, statement, "uq_player_operations_reversal",
+            addIndex(connection, statement, "player_operations", "uq_player_operations_reversal",
                     "CREATE UNIQUE INDEX uq_player_operations_reversal ON player_operations (reversed_operation_id)");
-            addIndex(connection, statement, "idx_player_operations_player",
+            addIndex(connection, statement, "player_operations", "idx_player_operations_player",
                     "CREATE INDEX idx_player_operations_player ON player_operations (player_id, id)");
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS global_access_windows (
+                        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        starts_at DATETIME NOT NULL,
+                        ends_at DATETIME NOT NULL,
+                        closed_at DATETIME NULL,
+                        reason VARCHAR(1000) NULL,
+                        created_by VARCHAR(128) NULL,
+                        created_at DATETIME NOT NULL,
+                        closed_by VARCHAR(128) NULL,
+                        close_reason VARCHAR(1000) NULL,
+                        KEY idx_global_access_windows_active (closed_at, ends_at)
+                    )
+                    """);
+            addIndex(connection, statement, "global_access_windows", "idx_global_access_windows_active",
+                    "CREATE INDEX idx_global_access_windows_active ON global_access_windows (closed_at, ends_at)");
             log.info("Database schema is up to date");
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to update database schema", e);
@@ -85,11 +101,12 @@ public class DatabaseSchemaManager {
         }
     }
 
-    private void addIndex(Connection connection, Statement statement, String name, String sql) throws SQLException {
+    private void addIndex(Connection connection, Statement statement, String table, String name, String sql) throws SQLException {
         String query = "SELECT COUNT(*) FROM information_schema.STATISTICS "
-                + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'player_operations' AND INDEX_NAME = ?";
+                + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?";
         try (PreparedStatement prepared = connection.prepareStatement(query)) {
-            prepared.setString(1, name);
+            prepared.setString(1, table);
+            prepared.setString(2, name);
             try (ResultSet result = prepared.executeQuery()) {
                 if (result.next() && result.getInt(1) == 0) statement.executeUpdate(sql);
             }
