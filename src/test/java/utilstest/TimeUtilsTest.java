@@ -68,9 +68,14 @@ public class TimeUtilsTest {
         assertEquals(LocalDateTime.of(2026, 12, 31, 18, 0), TimeUtils.parseWindowBound("2026-12-31_18:00", base, true));
         assertEquals(LocalDateTime.of(2027, 1, 2, 0, 0), TimeUtils.parseWindowBound("02.01.2027", base, false));
         assertEquals(LocalDateTime.of(2026, 12, 31, 18, 30), TimeUtils.parseWindowBound("2026-12-31T18:30", base, false));
+        assertEquals(LocalDateTime.of(2028, 2, 29, 0, 0), TimeUtils.parseWindowBound("29.02.2028", base, false));
 
         assertThrows(IllegalArgumentException.class, () -> TimeUtils.parseWindowBound("now", base, false));
         assertThrows(IllegalArgumentException.class, () -> TimeUtils.parseWindowBound("0d", base, false));
         assertThrows(IllegalArgumentException.class, () -> TimeUtils.parseWindowBound("bad-date", base, true));
+        assertThrows(IllegalArgumentException.class, () -> TimeUtils.parseWindowBound("31.02.2027_18:00", base, true));
+        assertThrows(IllegalArgumentException.class, () -> TimeUtils.parseWindowBound("29.02.2027", base, true));
+        assertThrows(IllegalArgumentException.class, () -> TimeUtils.parseWindowBound("2027-02-31T18:00", base, true));
+        assertThrows(IllegalArgumentException.class, () -> TimeUtils.parseWindowBound("31.04.2027_12:00", base, true));
     }
 }

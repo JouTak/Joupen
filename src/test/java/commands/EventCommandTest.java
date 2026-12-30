@@ -96,6 +96,13 @@ class EventCommandTest {
     }
 
     @Test
+    void rejectsNonExistentCalendarDates() {
+        execute("event", "open", "31.02.2027_18:00", "2d");
+        assertTrue(lastMessage().contains("Проверь аргументы"));
+        assertTrue(repo.findLatest().isEmpty());
+    }
+
+    @Test
     void requiresAdminPermission() {
         when(sender.hasPermission("joupen.admin")).thenReturn(false);
         execute("event", "open", "now", "1d");
