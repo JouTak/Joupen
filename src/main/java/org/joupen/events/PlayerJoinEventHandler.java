@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -40,16 +41,26 @@ public class PlayerJoinEventHandler implements Listener {
     private final PlayerAccessService playerAccessService;
     private final PlayerOperationService operations;
     private final Path giftsFile;
+    private final Clock clock;
 
     public PlayerJoinEventHandler(PlayerRepository playerRepository) {
         this(playerRepository, Paths.get("plugins/joupen/gifts.txt"));
     }
 
     public PlayerJoinEventHandler(PlayerRepository playerRepository, Path giftsFile) {
+        this(playerRepository, new PlayerAccessService(), new PlayerOperationService(playerRepository), giftsFile, Clock.systemDefaultZone());
+    }
+
+    public PlayerJoinEventHandler(PlayerRepository playerRepository,
+                                  PlayerAccessService playerAccessService,
+                                  PlayerOperationService operations,
+                                  Path giftsFile,
+                                  Clock clock) {
         this.playerRepository = playerRepository;
-        this.playerAccessService = new PlayerAccessService();
-        this.operations = new PlayerOperationService(playerRepository);
+        this.playerAccessService = playerAccessService;
+        this.operations = operations;
         this.giftsFile = giftsFile;
+        this.clock = clock;
     }
 
     @EventHandler
@@ -76,7 +87,7 @@ public class PlayerJoinEventHandler implements Listener {
         }
 
         boolean hasPlayedBefore = Bukkit.getOfflinePlayer(player.getUniqueId()).hasPlayedBefore();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         AccessDecision decision = playerAccessService.evaluate(optionalEntity, hasPlayedBefore, now);
 
         if (decision == AccessDecision.APPROVAL_REQUIRED) {
@@ -101,7 +112,8 @@ public class PlayerJoinEventHandler implements Listener {
         UUID uuid = playerEntity.getUuid();
         if (uuid.equals(INITIAL_UUID.getUuid())) {
             try {
-                operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
+                OperationResult bindResult = operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
+                playerEntity = bindResult.operation().getAfter();
                 log.info("Updated UUID for player {} to {}",
                         playerEntity.getName(), player.getUniqueId());
             } catch (Exception e) {

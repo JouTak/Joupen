@@ -19,10 +19,14 @@ public class JoupenCommand extends AbstractCommand {
     private final PlayerService playerService;
 
     public JoupenCommand(PlayerRepository repo, TransactionManager tx) {
+        this(repo, tx, new PlayerService(repo));
+    }
+
+    public JoupenCommand(PlayerRepository repo, TransactionManager tx, PlayerService playerService) {
         super("joupen");
         this.playerRepository = repo;
         this.transactionManager = tx;
-        this.playerService = new PlayerService(repo);
+        this.playerService = playerService;
     }
 
     @Override

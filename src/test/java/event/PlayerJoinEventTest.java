@@ -244,4 +244,41 @@ public class PlayerJoinEventTest extends BaseTest {
         assertEquals(validUntil, updatedPlayer.getValidUntil());
         assertEquals(lastProlongDate, updatedPlayer.getLastProlongDate());
     }
+
+    @Test
+    void activePassWithTemporaryWindow_shouldGrantBonusOncePerDayWithoutMovingWindow() {
+        UUID playerUuid = player.getUniqueId();
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        LocalDateTime validUntil = now.plusDays(5);
+        LocalDateTime windowFrom = now.minusHours(1);
+        LocalDateTime windowUntil = now.plusDays(2);
+
+        PlayerEntity playerEntity = new PlayerEntity();
+        playerEntity.setUuid(playerUuid);
+        playerEntity.setName(TEST_NAME);
+        playerEntity.setApproved(true);
+        playerEntity.setValidUntil(validUntil);
+        playerEntity.setLastProlongDate(now.minusDays(5));
+        playerEntity.setTemporaryAccessFrom(windowFrom);
+        playerEntity.setTemporaryAccessUntil(windowUntil);
+
+        when(playerRepository.findByUuid(playerUuid)).thenReturn(Optional.of(playerEntity));
+        when(playerRepository.findByName(TEST_NAME)).thenReturn(Optional.of(playerEntity));
+
+        PlayerLoginEvent firstEvent = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
+        playerJoinEventHandler.playerJoinEvent(firstEvent);
+
+        PlayerLoginEvent secondEvent = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
+        playerJoinEventHandler.playerJoinEvent(secondEvent);
+
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, firstEvent.getResult());
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, secondEvent.getResult());
+
+        ArgumentCaptor<PlayerEntity> playerCaptor = ArgumentCaptor.forClass(PlayerEntity.class);
+        verify(playerRepository, times(1)).updateByName(playerCaptor.capture(), eq(TEST_NAME));
+        PlayerEntity updated = playerCaptor.getValue();
+        assertEquals(validUntil.plusDays(1), updated.getValidUntil());
+        assertEquals(windowFrom, updated.getTemporaryAccessFrom());
+        assertEquals(windowUntil, updated.getTemporaryAccessUntil());
+    }
 }

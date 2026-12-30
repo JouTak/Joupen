@@ -14,12 +14,15 @@ import org.joupen.events.listeners.PlayerProlongedBroadcastListener;
 import org.joupen.messaging.Messaging;
 import org.joupen.repository.PlayerRepository;
 import org.joupen.repository.PlayerRepositoryFactory;
+import org.joupen.service.PlayerAccessService;
 import org.joupen.service.PlayerService;
 import org.joupen.service.ScheduledGiftService;
 import org.joupen.utils.EventUtils;
 import org.joupen.utils.JoupenProperties;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Clock;
 
 @Getter
 @Slf4j
@@ -68,11 +71,20 @@ public class JoupenPlugin extends JavaPlugin {
             Messaging.initialize();
             org.joupen.utils.ReflectionUtils.init();
 
-            new JoupenCommand(playerRepository, transactionManager);
-            Bukkit.getPluginManager().registerEvents(new PlayerJoinEventHandler(playerRepository), this);
+            playerService = new PlayerService(playerRepository);
+            new JoupenCommand(playerRepository, transactionManager, playerService);
+            Bukkit.getPluginManager().registerEvents(
+                    new PlayerJoinEventHandler(
+                            playerRepository,
+                            new PlayerAccessService(),
+                            playerService.getOperations(),
+                            Paths.get("plugins/joupen/gifts.txt"),
+                            Clock.systemDefaultZone()
+                    ),
+                    this
+            );
 
             EventUtils.register(PlayerProlongedEvent.class, new PlayerProlongedBroadcastListener());
-            playerService = new PlayerService(playerRepository);
             Path scheduledGiftsPath = this.getDataFolder().toPath().resolve("scheduled-gifts.txt");
             scheduledGiftService = new ScheduledGiftService(this, playerService, scheduledGiftsPath);
             scheduledGiftService.start();
