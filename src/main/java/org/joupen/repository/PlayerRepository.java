@@ -28,5 +28,9 @@ public interface PlayerRepository {
     OperationResult applyOperation(String name, OperationMetadata metadata, String request,
                                    BiFunction<Optional<PlayerEntity>, List<PlayerOperation>, PlayerOperation> action);
 
+    default Optional<PlayerOperation> findOperationByExternalKey(String externalKey) {
+        return Optional.empty();
+    }
+
     List<PlayerOperation> findHistory(String name, int limit, int offset);
 }

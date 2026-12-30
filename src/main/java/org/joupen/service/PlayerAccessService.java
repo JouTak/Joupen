@@ -8,12 +8,19 @@ import java.util.Optional;
 public class PlayerAccessService {
 
     public AccessDecision evaluate(Optional<PlayerEntity> player, boolean hasPlayedBefore, LocalDateTime now) {
+        return evaluate(player, hasPlayedBefore, false, now);
+    }
+
+    public AccessDecision evaluate(Optional<PlayerEntity> player, boolean hasPlayedBefore,
+                                   boolean globalWindowActive, LocalDateTime now) {
         if (player.isEmpty() || !Boolean.TRUE.equals(player.get().getApproved())) {
             return AccessDecision.APPROVAL_REQUIRED;
         }
 
         PlayerEntity entity = player.get();
-        if (isPassActive(entity, now) || hasPlayedBefore && isTemporaryAccessActive(entity, now)) {
+        if (isPassActive(entity, now)
+                || globalWindowActive
+                || hasPlayedBefore && isTemporaryAccessActive(entity, now)) {
             return AccessDecision.ALLOWED;
         }
 
@@ -31,6 +38,10 @@ public class PlayerAccessService {
     }
 
     public boolean shouldGrantTemporaryBonus(PlayerEntity player, LocalDateTime now) {
-        return isPassActive(player, now) && isTemporaryAccessActive(player, now);
+        return shouldGrantTemporaryBonus(player, false, now);
+    }
+
+    public boolean shouldGrantTemporaryBonus(PlayerEntity player, boolean globalWindowActive, LocalDateTime now) {
+        return isPassActive(player, now) && (globalWindowActive || isTemporaryAccessActive(player, now));
     }
 }

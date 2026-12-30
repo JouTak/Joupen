@@ -3,13 +3,29 @@ package org.joupen.utils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Slf4j
 public final class TimeUtils {
+
+    private static final List<DateTimeFormatter> DATE_TIME_FORMATS = List.of(
+            DateTimeFormatter.ISO_LOCAL_DATE_TIME.withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ofPattern("uuuu-MM-dd_HH:mm").withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ofPattern("dd.MM.uuuu_HH:mm").withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ofPattern("dd.MM.uuuu'T'HH:mm").withResolverStyle(ResolverStyle.STRICT)
+    );
+    private static final List<DateTimeFormatter> DATE_FORMATS = List.of(
+            DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT),
+            DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(ResolverStyle.STRICT)
+    );
 
     private TimeUtils() {
         // utility class
@@ -71,6 +87,45 @@ public final class TimeUtils {
         String duration = negative || value.startsWith("+") ? value.substring(1) : value;
         Duration parsed = parseDuration(duration);
         return negative ? parsed.negated() : parsed;
+    }
+
+    public static LocalDateTime parseWindowBound(String value, LocalDateTime relativeBase, boolean allowNow) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Window bound is blank");
+        }
+        String trimmed = value.trim();
+        if (allowNow && "now".equalsIgnoreCase(trimmed)) {
+            return relativeBase.withNano(0);
+        }
+        if (trimmed.contains(".") || trimmed.contains("-") || trimmed.contains(":")) {
+            return parseDateTime(trimmed);
+        }
+        String durationToken = trimmed.startsWith("+") ? trimmed.substring(1) : trimmed;
+        Duration offset = parseDuration(durationToken);
+        if (offset.isZero() || offset.isNegative()) {
+            throw new IllegalArgumentException("Window offset must be positive: " + value);
+        }
+        return relativeBase.plus(offset).withNano(0);
+    }
+
+    public static LocalDateTime parseDateTime(String value) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("DateTime string is blank");
+        }
+        String trimmed = value.trim();
+        for (DateTimeFormatter formatter : DATE_TIME_FORMATS) {
+            try {
+                return LocalDateTime.parse(trimmed, formatter).withNano(0);
+            } catch (DateTimeParseException ignored) {
+            }
+        }
+        for (DateTimeFormatter formatter : DATE_FORMATS) {
+            try {
+                return LocalDate.parse(trimmed, formatter).atStartOfDay();
+            } catch (DateTimeParseException ignored) {
+            }
+        }
+        throw new IllegalArgumentException("Invalid date/time format: " + value);
     }
 
     // --- твой существующий метод форматирования ---

@@ -117,6 +117,18 @@ class OperationDbRepositoryTest {
         }
     }
 
+    @Test
+    void findOperationByExternalKey_returnsSavedOperationWithoutLockingMutation() {
+        OperationResult saved = apply("request-lookup");
+        String externalKey = new OperationMetadata("Test", "test", "Admin", "request-lookup").externalKey();
+
+        var found = repo.findOperationByExternalKey(externalKey);
+
+        assertTrue(found.isPresent());
+        assertEquals(saved.operation().getId(), found.get().getId());
+        assertTrue(repo.findOperationByExternalKey("missing-key").isEmpty());
+    }
+
     private OperationResult apply(String externalId) {
         return repo.applyOperation("Player", new OperationMetadata("Test", "test", "Admin", externalId),
                 "Player:gift:86400", (current, history) -> {
