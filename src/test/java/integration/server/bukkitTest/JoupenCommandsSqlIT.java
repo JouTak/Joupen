@@ -81,7 +81,7 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
                 mariadb.getUsername(),
                 mariadb.getPassword())) {
 
-            String sql = "SELECT name, valid_until, last_prolong_date FROM players WHERE name = ?";
+            String sql = "SELECT name, valid_until, last_prolong_date, pending_seconds, has_joined, paid FROM players WHERE name = ?";
             try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, "TestPlayer");
                 try (ResultSet rs = stmt.executeQuery()) {
@@ -90,12 +90,18 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
                     String name = rs.getString("name");
                     Timestamp validUntil = rs.getTimestamp("valid_until");
                     Timestamp lastProlong = rs.getTimestamp("last_prolong_date");
+                    long pendingSeconds = rs.getLong("pending_seconds");
+                    boolean hasJoined = rs.getBoolean("has_joined");
+                    boolean paid = rs.getBoolean("paid");
 
                     assertEquals("TestPlayer", name);
-                    assertNotNull(validUntil, "valid_until не должен быть null");
+                    assertNull(validUntil, "valid_until должен быть null до первого входа");
+                    assertEquals(30L * 86400L, pendingSeconds, "pending_seconds должен быть равен 30 дням");
+                    assertFalse(hasJoined, "has_joined должен быть false до первого входа");
+                    assertTrue(paid, "paid должен быть true для покупки");
                     assertNotNull(lastProlong, "last_prolong_date не должен быть null");
 
-                    System.out.println("✅ DB: TestPlayer найден, valid_until=" + validUntil);
+                    System.out.println("✅ DB: TestPlayer найден, pending_seconds=" + pendingSeconds);
                 }
             }
         }
@@ -116,21 +122,21 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
 
     @Test
     @Order(5)
-    @DisplayName("/joupen prolong TestPlayer 10d — should update existing record")
+    @DisplayName("/joupen prolong TestPlayer 10d — should accumulate pending_seconds on existing record")
     void prolongShouldUpdateExistingRecord() throws SQLException {
-        Timestamp validUntilBefore;
+        long pendingBefore;
 
         try (Connection conn = DriverManager.getConnection(
                 mariadb.getJdbcUrl(),
                 mariadb.getUsername(),
                 mariadb.getPassword())) {
 
-            String sql = "SELECT valid_until FROM players WHERE name = ?";
+            String sql = "SELECT pending_seconds FROM players WHERE name = ?";
             try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, "TestPlayer");
                 try (ResultSet rs = stmt.executeQuery()) {
                     assertTrue(rs.next());
-                    validUntilBefore = rs.getTimestamp("valid_until");
+                    pendingBefore = rs.getLong("pending_seconds");
                 }
             }
         }
@@ -143,18 +149,18 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
                 mariadb.getUsername(),
                 mariadb.getPassword())) {
 
-            String sql = "SELECT valid_until FROM players WHERE name = ?";
+            String sql = "SELECT pending_seconds FROM players WHERE name = ?";
             try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, "TestPlayer");
                 try (ResultSet rs = stmt.executeQuery()) {
                     assertTrue(rs.next());
-                    Timestamp validUntilAfter = rs.getTimestamp("valid_until");
+                    long pendingAfter = rs.getLong("pending_seconds");
 
-                    assertTrue(validUntilAfter.after(validUntilBefore),
-                            "valid_until должен быть обновлён. До: " + validUntilBefore + ", После: "
-                                    + validUntilAfter);
+                    assertEquals(pendingBefore + 10L * 86400L, pendingAfter,
+                            "pending_seconds должен увеличиться на 10 дней. До: " + pendingBefore + ", После: "
+                                    + pendingAfter);
 
-                    System.out.println("✅ DB: valid_until обновлён с " + validUntilBefore + " на " + validUntilAfter);
+                    System.out.println("✅ DB: pending_seconds обновлён с " + pendingBefore + " на " + pendingAfter);
                 }
             }
         }
@@ -175,7 +181,7 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
                 mariadb.getUsername(),
                 mariadb.getPassword())) {
 
-            String sql = "SELECT name, valid_until, paid FROM players WHERE name = ?";
+            String sql = "SELECT name, valid_until, pending_seconds, has_joined, paid FROM players WHERE name = ?";
             try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, "GiftPlayer");
                 try (ResultSet rs = stmt.executeQuery()) {
@@ -183,13 +189,17 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
 
                     String name = rs.getString("name");
                     Timestamp validUntil = rs.getTimestamp("valid_until");
+                    long pendingSeconds = rs.getLong("pending_seconds");
+                    boolean hasJoined = rs.getBoolean("has_joined");
                     boolean paid = rs.getBoolean("paid");
 
                     assertEquals("GiftPlayer", name);
-                    assertNotNull(validUntil, "valid_until не должен быть null");
+                    assertNull(validUntil, "valid_until должен быть null до первого входа");
+                    assertEquals(10L * 86400L, pendingSeconds, "pending_seconds должен быть равен 10 дням");
+                    assertFalse(hasJoined, "has_joined должен быть false до первого входа");
                     assertFalse(paid, "paid должен быть false для подарка");
 
-                    System.out.println("✅ DB: GiftPlayer создан, paid=" + paid + ", valid_until=" + validUntil);
+                    System.out.println("✅ DB: GiftPlayer создан, paid=" + paid + ", pending_seconds=" + pendingSeconds);
                 }
             }
         }
@@ -242,11 +252,18 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
                 System.out.println("✅ DB: Таблица 'players' существует");
             }
 
+            try (ResultSet rs = metaData.getTables(null, null, "global_access_windows", null)) {
+                assertTrue(rs.next(), "Таблица 'global_access_windows' должна существовать");
+                System.out.println("✅ DB: Таблица 'global_access_windows' существует");
+            }
+
             try (ResultSet rs = metaData.getColumns(null, null, "players", null)) {
                 boolean hasName = false;
                 boolean hasUuid = false;
                 boolean hasValidUntil = false;
                 boolean hasPaid = false;
+                boolean hasPendingSeconds = false;
+                boolean hasJoined = false;
 
                 while (rs.next()) {
                     String columnName = rs.getString("COLUMN_NAME");
@@ -258,12 +275,18 @@ class JoupenCommandsSqlIT extends BasePurpurTest {
                         hasValidUntil = true;
                     if ("paid".equalsIgnoreCase(columnName))
                         hasPaid = true;
+                    if ("pending_seconds".equalsIgnoreCase(columnName))
+                        hasPendingSeconds = true;
+                    if ("has_joined".equalsIgnoreCase(columnName))
+                        hasJoined = true;
                 }
 
                 assertTrue(hasName, "Колонка 'name' должна существовать");
                 assertTrue(hasUuid, "Колонка 'uuid' должна существовать");
                 assertTrue(hasValidUntil, "Колонка 'valid_until' должна существовать");
                 assertTrue(hasPaid, "Колонка 'paid' должна существовать");
+                assertTrue(hasPendingSeconds, "Колонка 'pending_seconds' должна существовать");
+                assertTrue(hasJoined, "Колонка 'has_joined' должна существовать");
 
                 System.out.println("✅ DB: Все обязательные колонки существуют");
             }

@@ -217,10 +217,14 @@ class JoupenCommandsRconIT extends BasePurpurTest {
                 assertEquals(shouldBePaid, paid,
                         "Игрок " + playerName + " должен иметь paid=" + shouldBePaid);
 
-                assertTrue(player.has("validUntil"), "Игрок должен иметь validUntil");
+                assertTrue(player.has("pendingSeconds"), "Игрок должен иметь pendingSeconds");
+                assertTrue(player.get("pendingSeconds").getAsLong() > 0, "Новый игрок должен иметь pendingSeconds > 0");
+                assertFalse(player.has("hasJoined") && player.get("hasJoined").getAsBoolean(),
+                        "Новый игрок не должен иметь hasJoined=true до первого входа");
                 assertTrue(player.has("lastProlongDate"), "Игрок должен иметь lastProlongDate");
 
-                System.out.println("✅ File: " + playerName + " найден, paid=" + paid);
+                System.out.println("✅ File: " + playerName + " найден, paid=" + paid
+                        + ", pendingSeconds=" + player.get("pendingSeconds").getAsLong());
                 break;
             }
         }
