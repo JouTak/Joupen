@@ -50,6 +50,28 @@ public class DatabaseSchemaManager {
                 statement.executeUpdate("ALTER TABLE players MODIFY COLUMN has_joined BOOLEAN NOT NULL DEFAULT FALSE");
             }
             statement.executeUpdate("""
+                    UPDATE players
+                    SET pending_seconds = TIMESTAMPDIFF(SECOND, last_prolong_date, valid_until),
+                        valid_until = NULL
+                    WHERE has_joined = FALSE
+                      AND uuid = '00000000-0000-0000-0000-000000000000'
+                      AND pending_seconds = 0
+                      AND valid_until IS NOT NULL
+                      AND last_prolong_date IS NOT NULL
+                      AND valid_until > last_prolong_date
+                    """);
+            statement.executeUpdate("""
+                    UPDATE players
+                    SET pending_seconds = TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, valid_until),
+                        valid_until = NULL
+                    WHERE has_joined = FALSE
+                      AND uuid = '00000000-0000-0000-0000-000000000000'
+                      AND pending_seconds = 0
+                      AND valid_until IS NOT NULL
+                      AND last_prolong_date IS NULL
+                      AND valid_until > CURRENT_TIMESTAMP
+                    """);
+            statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS operation_lock (
                         id INT NOT NULL PRIMARY KEY
                     )
