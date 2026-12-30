@@ -9,11 +9,13 @@ import org.bukkit.command.CommandSender;
 import org.joupen.commands.BuildContext;
 import org.joupen.commands.CommandAlias;
 import org.joupen.commands.GameCommand;
+import org.joupen.domain.GlobalAccessWindow;
 import org.joupen.domain.PlayerEntity;
 import org.joupen.dto.PlayerDto;
 import org.joupen.mapper.PlayerMapper;
 import org.joupen.messaging.Messaging;
 import org.joupen.repository.PlayerRepository;
+import org.joupen.service.GlobalAccessWindowService;
 import org.joupen.utils.TimeUtils;
 import org.joupen.validation.CommandValidator;
 import org.joupen.validation.Validator;
@@ -31,6 +33,7 @@ public class InfoCommand implements GameCommand, CommandValidator {
     private final CommandSender sender;
     private final PlayerRepository repo;
     private final PlayerMapper mapper;
+    private final GlobalAccessWindowService globalAccessWindowService;
     private final String targetName;
     private final boolean self;
 
@@ -40,6 +43,7 @@ public class InfoCommand implements GameCommand, CommandValidator {
         this.mapper = buildContext.getPlayerMapper() != null
                 ? buildContext.getPlayerMapper()
                 : PlayerMapper.INSTANCE;
+        this.globalAccessWindowService = buildContext.getGlobalAccessWindowService();
 
         String[] args = buildContext.getArgs();
         this.targetName = args.length == 0 ? buildContext.getSender().getName() : args[0];
@@ -124,15 +128,27 @@ public class InfoCommand implements GameCommand, CommandValidator {
         ))
                 .appendNewline();
 
-        LocalDateTime temporaryAccessFrom = dto.getTemporaryAccessFrom();
-        LocalDateTime temporaryAccessUntil = dto.getTemporaryAccessUntil();
-        boolean hasWindow = (temporaryAccessFrom != null && temporaryAccessUntil != null) && (temporaryAccessUntil.isAfter(now));
-        if (hasWindow) {
+        Optional<GlobalAccessWindow> activeGlobalWindow = globalAccessWindowService != null
+                ? globalAccessWindowService.getActiveWindow(now)
+                : Optional.empty();
+        if (activeGlobalWindow.isPresent()) {
+            GlobalAccessWindow window = activeGlobalWindow.get();
             textComponent
-                    .append(Component.text("Бесплатный доступ: "))
-                    .append(Component.text(temporaryAccessFrom.format(FMT), NamedTextColor.GREEN))
+                    .append(Component.text("Ивент-доступ: "))
+                    .append(Component.text(window.getStartsAt().format(FMT), NamedTextColor.GREEN))
                     .append(Component.text("--"))
-                    .append(Component.text(temporaryAccessUntil.format(FMT), NamedTextColor.GREEN));
+                    .append(Component.text(window.getEndsAt().format(FMT), NamedTextColor.GREEN));
+        } else {
+            LocalDateTime temporaryAccessFrom = dto.getTemporaryAccessFrom();
+            LocalDateTime temporaryAccessUntil = dto.getTemporaryAccessUntil();
+            boolean hasWindow = (temporaryAccessFrom != null && temporaryAccessUntil != null) && (temporaryAccessUntil.isAfter(now));
+            if (hasWindow) {
+                textComponent
+                        .append(Component.text("Бесплатный доступ: "))
+                        .append(Component.text(temporaryAccessFrom.format(FMT), NamedTextColor.GREEN))
+                        .append(Component.text("--"))
+                        .append(Component.text(temporaryAccessUntil.format(FMT), NamedTextColor.GREEN));
+            }
         }
 
         Messaging.reply(sender, textComponent.build());

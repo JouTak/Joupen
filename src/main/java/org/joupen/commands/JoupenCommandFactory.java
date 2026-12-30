@@ -57,6 +57,7 @@ public class JoupenCommandFactory {
                 .args(args)
                 .playerRepository(ctx.getPlayerRepository())
                 .playerService(ctx.getPlayerService())
+                .globalAccessWindowService(ctx.getGlobalAccessWindowService())
                 .playerMapper(ctx.getPlayerMapper())
                 .transactionManager(ctx.getTransactionManager())
                 .build();

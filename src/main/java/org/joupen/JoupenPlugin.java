@@ -12,8 +12,11 @@ import org.joupen.events.PlayerProlongedEvent;
 import org.joupen.events.StartupLoginGuard;
 import org.joupen.events.listeners.PlayerProlongedBroadcastListener;
 import org.joupen.messaging.Messaging;
+import org.joupen.repository.GlobalAccessWindowRepository;
+import org.joupen.repository.GlobalAccessWindowRepositoryFactory;
 import org.joupen.repository.PlayerRepository;
 import org.joupen.repository.PlayerRepositoryFactory;
+import org.joupen.service.GlobalAccessWindowService;
 import org.joupen.service.PlayerAccessService;
 import org.joupen.service.PlayerService;
 import org.joupen.service.ScheduledGiftService;
@@ -30,10 +33,12 @@ public class JoupenPlugin extends JavaPlugin {
     @Getter
     private static JoupenPlugin instance;
     private PlayerRepository playerRepository;
+    private GlobalAccessWindowRepository globalAccessWindowRepository;
     private DatabaseManager databaseManager;
     private TransactionManager transactionManager;
     private ScheduledGiftService scheduledGiftService;
     private PlayerService playerService;
+    private GlobalAccessWindowService globalAccessWindowService;
     private StartupLoginGuard startupLoginGuard;
 
     @Override
@@ -60,6 +65,7 @@ public class JoupenPlugin extends JavaPlugin {
                 transactionManager = new TransactionManager(databaseManager);
             }
             this.playerRepository = PlayerRepositoryFactory.getPlayerRepository(transactionManager);
+            this.globalAccessWindowRepository = GlobalAccessWindowRepositoryFactory.getRepository(transactionManager);
 
             log.info("Using profile with repository {}", playerRepository.getClass().getSimpleName());
         } catch (Exception e) {
@@ -72,12 +78,14 @@ public class JoupenPlugin extends JavaPlugin {
             org.joupen.utils.ReflectionUtils.init();
 
             playerService = new PlayerService(playerRepository);
-            new JoupenCommand(playerRepository, transactionManager, playerService);
+            globalAccessWindowService = new GlobalAccessWindowService(globalAccessWindowRepository);
+            new JoupenCommand(playerRepository, transactionManager, playerService, globalAccessWindowService);
             Bukkit.getPluginManager().registerEvents(
                     new PlayerJoinEventHandler(
                             playerRepository,
                             new PlayerAccessService(),
                             playerService.getOperations(),
+                            globalAccessWindowService,
                             Paths.get("plugins/joupen/gifts.txt"),
                             Clock.systemDefaultZone()
                     ),
