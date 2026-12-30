@@ -63,15 +63,18 @@ public class ProlongCommandTest {
     }
 
     @Test
-    void execute_prolongAll_shouldProcessAllPaidPlayers() {
+    void execute_prolongAll_shouldProcessOnlyCurrentlyPaidPlayers() {
+        LocalDateTime now = LocalDateTime.now();
         PlayerEntity paid1 = new PlayerEntity(1L, UUID.randomUUID(), "Paid1",
-                LocalDateTime.now(), LocalDateTime.now(), true);
+                now.plusDays(10), now, true);
         PlayerEntity paid2 = new PlayerEntity(2L, UUID.randomUUID(), "Paid2",
-                LocalDateTime.now(), LocalDateTime.now(), true);
-        PlayerEntity unpaid = new PlayerEntity(3L, UUID.randomUUID(), "Unpaid",
-                LocalDateTime.now(), LocalDateTime.now(), false);
+                now.plusDays(2), now, true);
+        PlayerEntity expiredPaid = new PlayerEntity(3L, UUID.randomUUID(), "ExpiredPaid",
+                now.minusDays(1), now.minusDays(31), true);
+        PlayerEntity unpaid = new PlayerEntity(4L, UUID.randomUUID(), "Unpaid",
+                now.plusDays(10), now, false);
 
-        when(repo.findAll()).thenReturn(List.of(paid1, paid2, unpaid));
+        when(repo.findAll()).thenReturn(List.of(paid1, paid2, expiredPaid, unpaid));
         when(repo.findByName("Paid1")).thenReturn(Optional.of(paid1));
         when(repo.findByName("Paid2")).thenReturn(Optional.of(paid2));
         doNothing().when(repo).updateByName(any(), anyString());
@@ -88,6 +91,7 @@ public class ProlongCommandTest {
 
         verify(repo, times(1)).updateByName(argThat(p -> p.getName().equals("Paid1")), eq("Paid1"));
         verify(repo, times(1)).updateByName(argThat(p -> p.getName().equals("Paid2")), eq("Paid2"));
+        verify(repo, never()).updateByName(argThat(p -> p.getName().equals("ExpiredPaid")), eq("ExpiredPaid"));
         verify(repo, never()).updateByName(argThat(p -> p.getName().equals("Unpaid")), eq("Unpaid"));
     }
 

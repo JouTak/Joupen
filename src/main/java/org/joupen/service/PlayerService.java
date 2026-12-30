@@ -14,17 +14,20 @@ import org.joupen.repository.PlayerRepository;
 import org.joupen.utils.EventUtils;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
 @Slf4j
 public class PlayerService {
     private final PlayerRepository repo;
+    private final PlayerAccessService accessService;
     @Getter
     private final PlayerOperationService operations;
 
     public PlayerService(PlayerRepository repo) {
         this.repo = repo;
+        this.accessService = new PlayerAccessService();
         this.operations = new PlayerOperationService(repo);
     }
 
@@ -34,8 +37,9 @@ public class PlayerService {
 
     public void prolongAll(Duration duration, boolean gift, OperationMetadata metadata) {
         List<PlayerEntity> players = repo.findAll();
+        LocalDateTime now = LocalDateTime.now().withNano(0);
         for (PlayerEntity entity : players) {
-            if (!Boolean.TRUE.equals(entity.getPaid()) && !gift) continue;
+            if (!gift && !accessService.isPaidActive(entity, now)) continue;
             OperationMetadata perPlayer = metadata.externalId() == null ? metadata : new OperationMetadata(
                     metadata.reason(), metadata.source(), metadata.initiator(),
                     metadata.externalId() + ":" + entity.getName().toLowerCase(Locale.ROOT));
