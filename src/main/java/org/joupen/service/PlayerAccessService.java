@@ -19,12 +19,22 @@ public class PlayerAccessService {
 
         PlayerEntity entity = player.get();
         if (isPassActive(entity, now)
+                || hasPendingPass(entity)
                 || globalWindowActive
                 || hasPlayedBefore && isTemporaryAccessActive(entity, now)) {
             return AccessDecision.ALLOWED;
         }
 
         return AccessDecision.PASS_REQUIRED;
+    }
+
+    public boolean hasPendingPass(PlayerEntity player) {
+        return player != null && player.pendingSecondsOrZero() > 0;
+    }
+
+    public boolean isPaidActive(PlayerEntity player, LocalDateTime now) {
+        return player != null && Boolean.TRUE.equals(player.getPaid())
+                && (isPassActive(player, now) || hasPendingPass(player));
     }
 
     private boolean isPassActive(PlayerEntity player, LocalDateTime now) {

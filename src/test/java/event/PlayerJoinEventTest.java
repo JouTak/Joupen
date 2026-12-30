@@ -14,6 +14,7 @@ import org.joupen.repository.impl.PlayerRepositoryFileImpl;
 import org.joupen.service.GlobalAccessWindowService;
 import org.joupen.service.PlayerAccessService;
 import org.joupen.service.PlayerOperationService;
+import org.joupen.service.PlayerPlayedLookup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -118,6 +119,10 @@ public class PlayerJoinEventTest extends BaseTest {
 
         PlayerLoginEvent event = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
         playerJoinEventHandler.playerJoinEvent(event);
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
+        verify(playerRepository, never()).updateByName(any(), eq(TEST_NAME));
+
+        playerJoinEventHandler.onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
 
         // Захват аргументов для updateByName
         ArgumentCaptor<PlayerEntity> playerDtoCaptor = ArgumentCaptor.forClass(PlayerEntity.class);
@@ -137,10 +142,8 @@ public class PlayerJoinEventTest extends BaseTest {
         assertEquals(LocalDateTime.now().withSecond(0).withNano(0),
                 updatedDto.getLastProlongDate().withSecond(0).withNano(0));
 
-        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
-
-        verify(playerRepository).findByUuid(playerUuid);
-        verify(playerRepository, times(2)).findByName(TEST_NAME);
+        verify(playerRepository, times(2)).findByUuid(playerUuid);
+        verify(playerRepository, times(3)).findByName(TEST_NAME);
         verify(playerRepository).applyOperation(eq(TEST_NAME), any(), anyString(), any());
         verifyNoMoreInteractions(playerRepository, transactionManager);
     }
@@ -251,15 +254,76 @@ public class PlayerJoinEventTest extends BaseTest {
 
         PlayerLoginEvent event = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
         playerJoinEventHandler.playerJoinEvent(event);
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
+        playerJoinEventHandler.onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
 
         ArgumentCaptor<PlayerEntity> playerCaptor = ArgumentCaptor.forClass(PlayerEntity.class);
         verify(playerRepository).updateByName(playerCaptor.capture(), eq(TEST_NAME));
         PlayerEntity updatedPlayer = playerCaptor.getValue();
 
-        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
         assertEquals(playerUuid, updatedPlayer.getUuid());
         assertEquals(validUntil, updatedPlayer.getValidUntil());
         assertEquals(lastProlongDate, updatedPlayer.getLastProlongDate());
+    }
+
+    @Test
+    void newApprovedPlayerWithPendingPass_activatesFullAccumulatedDurationOnlyOnActualJoin(@TempDir Path tempDir) {
+        org.joupen.utils.JoupenProperties.playersFilepath = tempDir.resolve("players.json").toString();
+        PlayerRepositoryFileImpl realRepo = new PlayerRepositoryFileImpl();
+        Clock grantClock = Clock.fixed(Instant.parse("2026-08-01T12:00:00Z"), ZoneOffset.UTC);
+        PlayerOperationService ops = new PlayerOperationService(realRepo, grantClock, PlayerPlayedLookup.never());
+
+        ops.approval(TEST_NAME, true, OperationMetadata.system("admin"));
+        ops.grant(TEST_NAME, Duration.ofDays(7), OperationType.GIFT, OperationMetadata.system("event"));
+        ops.grant(TEST_NAME, Duration.ofDays(30), OperationType.PURCHASE, OperationMetadata.system("shop"));
+
+        PlayerJoinEventHandler realHandler = new PlayerJoinEventHandler(realRepo, tempDir.resolve("gifts.txt"));
+        LocalDateTime beforeLogin = LocalDateTime.now().minusSeconds(2);
+        PlayerLoginEvent event = loginEvent();
+        realHandler.playerJoinEvent(event);
+
+        // PlayerLoginEvent allows the login, but does NOT consume pending if another listener rejects later
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
+        PlayerEntity stillPending = realRepo.findByName(TEST_NAME).orElseThrow();
+        assertEquals(Duration.ofDays(37).getSeconds(), stillPending.pendingSecondsOrZero());
+        assertNull(stillPending.getValidUntil());
+
+        // Actual PlayerJoinEvent activates the full accumulated pending pass
+        realHandler.onPlayerJoin(joinEvent());
+
+        PlayerEntity activated = realRepo.findByUuid(player.getUniqueId()).orElseThrow();
+        assertTrue(activated.getHasJoined());
+        assertEquals(0L, activated.pendingSecondsOrZero());
+        assertTrue(activated.getPaid());
+        assertTrue(activated.getValidUntil().isAfter(beforeLogin.plusDays(37)));
+    }
+
+    @Test
+    void pendingPassNewbieJoiningDuringGlobalEvent_activatesPendingAndReceivesDailyBonus(@TempDir Path tempDir) {
+        org.joupen.utils.JoupenProperties.playersFilepath = tempDir.resolve("players.json").toString();
+        PlayerRepositoryFileImpl realRepo = new PlayerRepositoryFileImpl();
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-30T12:00:00Z"), ZoneOffset.UTC);
+        LocalDateTime now = LocalDateTime.of(2026, 12, 30, 12, 0);
+
+        PlayerOperationService ops = new PlayerOperationService(realRepo, fixedClock, PlayerPlayedLookup.never());
+        GlobalAccessWindowService windowService = new GlobalAccessWindowService(new GlobalAccessWindowRepositoryInMemoryImpl(), fixedClock);
+        windowService.open(now.minusHours(1), now.plusDays(3), "New Year Event", "Admin");
+
+        ops.approval(TEST_NAME, true, OperationMetadata.system("admin"));
+        ops.grant(TEST_NAME, Duration.ofDays(10), OperationType.PURCHASE, OperationMetadata.system("shop"));
+
+        PlayerJoinEventHandler handler = new PlayerJoinEventHandler(
+                realRepo, new PlayerAccessService(), ops, windowService, tempDir.resolve("gifts.txt"), fixedClock);
+
+        PlayerLoginEvent login = loginEvent();
+        handler.playerJoinEvent(login);
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, login.getResult());
+        handler.onPlayerJoin(joinEvent());
+
+        PlayerEntity after = realRepo.findByUuid(player.getUniqueId()).orElseThrow();
+        assertTrue(after.getHasJoined());
+        assertEquals(0L, after.pendingSecondsOrZero());
+        assertEquals(now.plusDays(11), after.getValidUntil());
     }
 
     @Test

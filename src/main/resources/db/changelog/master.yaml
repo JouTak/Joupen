@@ -11,3 +11,6 @@ databaseChangeLog:
   - include:
       file: changes/004-add-global-access-windows.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/005-add-pending-pass-fields.yaml
+      relativeToChangelogFile: true

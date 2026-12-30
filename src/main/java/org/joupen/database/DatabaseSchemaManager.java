@@ -39,6 +39,38 @@ public class DatabaseSchemaManager {
             }
             addColumn(connection, statement, "temporary_access_from", "DATETIME NULL");
             addColumn(connection, statement, "temporary_access_until", "DATETIME NULL");
+            addColumn(connection, statement, "pending_seconds", "BIGINT NOT NULL DEFAULT 0");
+            boolean hasJoinedExists = columnExists(connection, "players", "has_joined");
+            if (!hasJoinedExists) {
+                statement.executeUpdate("ALTER TABLE players ADD COLUMN has_joined BOOLEAN NULL");
+            }
+            if (!hasJoinedExists || columnNullable(connection, "players", "has_joined")) {
+                statement.executeUpdate("UPDATE players SET has_joined = TRUE WHERE has_joined IS NULL AND uuid <> '00000000-0000-0000-0000-000000000000'");
+                statement.executeUpdate("UPDATE players SET has_joined = FALSE WHERE has_joined IS NULL");
+                statement.executeUpdate("ALTER TABLE players MODIFY COLUMN has_joined BOOLEAN NOT NULL DEFAULT FALSE");
+            }
+            statement.executeUpdate("""
+                    UPDATE players
+                    SET pending_seconds = TIMESTAMPDIFF(SECOND, last_prolong_date, valid_until),
+                        valid_until = NULL
+                    WHERE has_joined = FALSE
+                      AND uuid = '00000000-0000-0000-0000-000000000000'
+                      AND pending_seconds = 0
+                      AND valid_until IS NOT NULL
+                      AND last_prolong_date IS NOT NULL
+                      AND valid_until > last_prolong_date
+                    """);
+            statement.executeUpdate("""
+                    UPDATE players
+                    SET pending_seconds = TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, valid_until),
+                        valid_until = NULL
+                    WHERE has_joined = FALSE
+                      AND uuid = '00000000-0000-0000-0000-000000000000'
+                      AND pending_seconds = 0
+                      AND valid_until IS NOT NULL
+                      AND last_prolong_date IS NULL
+                      AND valid_until > CURRENT_TIMESTAMP
+                    """);
             statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS operation_lock (
                         id INT NOT NULL PRIMARY KEY

@@ -75,6 +75,26 @@ class PlayerAccessServiceTest {
     }
 
     @Test
+    void approvedPlayerWithPendingPass_shouldBeAllowedAndCountAsPaidIfPurchased() {
+        PlayerEntity player = approvedPlayer();
+        player.setPendingSeconds(86400L * 30);
+        player.setPaid(true);
+
+        assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(player), false, now));
+        assertTrue(service.hasPendingPass(player));
+        assertTrue(service.isPaidActive(player, now));
+    }
+
+    @Test
+    void expiredPaidPass_isNotPaidActive() {
+        PlayerEntity player = approvedPlayer();
+        player.setValidUntil(now.minusMinutes(1));
+        player.setPaid(true);
+
+        assertFalse(service.isPaidActive(player, now));
+    }
+
+    @Test
     void globalWindowAllowsApprovedNewAndExpiredPlayersWithoutBonus() {
         PlayerEntity newPlayer = approvedPlayer();
         assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(newPlayer), false, true, now));

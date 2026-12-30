@@ -28,6 +28,7 @@ public class PlayerOperation {
         if (player == null) return null;
         return new PlayerEntity(player.getId(), player.getUuid(), player.getName(), player.getValidUntil(),
                 player.getLastProlongDate(), player.getPaid(), player.getApproved(),
-                player.getTemporaryAccessFrom(), player.getTemporaryAccessUntil());
+                player.getTemporaryAccessFrom(), player.getTemporaryAccessUntil(),
+                player.pendingSecondsOrZero(), Boolean.TRUE.equals(player.getHasJoined()));
     }
 }

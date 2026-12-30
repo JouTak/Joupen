@@ -6,6 +6,7 @@ import org.joupen.domain.OperationType;
 import org.joupen.domain.PlayerEntity;
 import org.joupen.repository.impl.PlayerRepositoryFileImpl;
 import org.joupen.service.PlayerOperationService;
+import org.joupen.service.PlayerPlayedLookup;
 import org.joupen.utils.JoupenProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,14 +37,14 @@ class PlayerOperationServiceTest {
     void setUp() {
         JoupenProperties.playersFilepath = directory.resolve("player.json").toString();
         repo = new PlayerRepositoryFileImpl();
-        service = at("2026-08-01T12:00:00Z");
+        service = joinedAt("2026-08-01T12:00:00Z");
     }
 
     @Test
     void undoSubtractsOriginalDurationWithoutReplayingLaterPurchases() {
         var first = service.grant("Player", Duration.ofDays(30), OperationType.PURCHASE, metadata);
-        at("2026-08-10T12:00:00Z").grant("Player", Duration.ofDays(7), OperationType.PURCHASE, metadata);
-        var undo = at("2026-08-12T12:00:00Z").undo("Player", first.operation().getId(), metadata);
+        joinedAt("2026-08-10T12:00:00Z").grant("Player", Duration.ofDays(7), OperationType.PURCHASE, metadata);
+        var undo = joinedAt("2026-08-12T12:00:00Z").undo("Player", first.operation().getId(), metadata);
 
         assertEquals(LocalDateTime.of(2026, 8, 8, 12, 0), undo.operation().getAfter().getValidUntil());
         assertEquals(-Duration.ofDays(30).getSeconds(), undo.operation().getDurationSeconds());
@@ -63,7 +64,7 @@ class PlayerOperationServiceTest {
     @Test
     void expiredPassCanBeReducedWithoutStartingANewPeriod() {
         var grant = service.grant("Player", Duration.ofDays(2), OperationType.GIFT, metadata);
-        var undo = at("2026-08-10T12:00:00Z").undo("Player", grant.operation().getId(), metadata);
+        var undo = joinedAt("2026-08-10T12:00:00Z").undo("Player", grant.operation().getId(), metadata);
         assertEquals(now, undo.operation().getAfter().getValidUntil());
     }
 
@@ -118,11 +119,121 @@ class PlayerOperationServiceTest {
 
     @Test
     void firstJoinIsRecordedButNotOfferedAsLastUndo() {
-        var grant = service.grant("Player", Duration.ofDays(30), OperationType.PURCHASE, metadata);
+        var freshService = at("2026-08-01T12:00:00Z");
+        var grant = freshService.grant("Player", Duration.ofDays(30), OperationType.PURCHASE, metadata);
+        assertNull(grant.operation().getAfter().getValidUntil());
+        assertEquals(Duration.ofDays(30).getSeconds(), grant.operation().getAfter().pendingSecondsOrZero());
+
         var login = at("2026-08-05T12:00:00Z").bindOnLogin("Player", UUID.randomUUID(), false);
-        assertEquals(Duration.ofDays(4).getSeconds(), login.operation().getDurationSeconds());
-        assertEquals(grant.operation().getId(), service.undo("Player", null, metadata).operation().getReversedOperationId());
-        assertThrows(OperationException.class, () -> service.undo("Player", login.operation().getId(), metadata));
+        assertEquals(Duration.ofDays(30).getSeconds(), login.operation().getDurationSeconds());
+        assertEquals(LocalDateTime.of(2026, 9, 4, 12, 0), login.operation().getAfter().getValidUntil());
+        assertEquals(0L, login.operation().getAfter().pendingSecondsOrZero());
+        assertTrue(login.operation().getAfter().getHasJoined());
+
+        assertEquals(grant.operation().getId(), at("2026-08-05T12:00:00Z").undo("Player", null, metadata).operation().getReversedOperationId());
+        assertThrows(OperationException.class, () -> at("2026-08-05T12:00:00Z").undo("Player", login.operation().getId(), metadata));
+    }
+
+    @Test
+    void multipleGrantsBeforeFirstJoinAccumulateIntoSinglePendingPassAndActivateOnLogin() {
+        var day1 = at("2026-08-01T12:00:00Z");
+        day1.approval("Newbie", true, metadata);
+        day1.grant("Newbie", Duration.ofDays(7), OperationType.GIFT, metadata);
+        at("2026-08-15T12:00:00Z").grant("Newbie", Duration.ofDays(30), OperationType.PURCHASE, metadata);
+        at("2026-09-01T12:00:00Z").grant("Newbie", Duration.ofHours(12), OperationType.COMPENSATION, metadata);
+        at("2026-09-02T12:00:00Z").adjust("Newbie", Duration.ofDays(-1), metadata);
+
+        PlayerEntity beforeJoin = repo.findByName("Newbie").orElseThrow();
+        assertNull(beforeJoin.getValidUntil());
+        assertEquals(Duration.ofDays(36).plusHours(12).getSeconds(), beforeJoin.pendingSecondsOrZero());
+        assertTrue(beforeJoin.getPaid());
+        assertFalse(beforeJoin.getHasJoined());
+
+        // First login happens months later -> full accumulated pass activates from login moment
+        UUID uuid = UUID.randomUUID();
+        LocalDateTime joinTime = LocalDateTime.of(2026, 11, 10, 18, 0);
+        var login = at("2026-11-10T18:00:00Z").bindOnLogin("Newbie", uuid, false);
+        PlayerEntity afterJoin = login.operation().getAfter();
+
+        assertEquals(uuid, afterJoin.getUuid());
+        assertTrue(afterJoin.getHasJoined());
+        assertEquals(0L, afterJoin.pendingSecondsOrZero());
+        assertEquals(joinTime.plusDays(36).plusHours(12), afterJoin.getValidUntil());
+        assertTrue(afterJoin.getPaid());
+    }
+
+    @Test
+    void returningPlayerNotInDatabaseYetActivatesImmediatelyWithoutAdminHint() {
+        PlayerOperationService withReturningLookup = new PlayerOperationService(
+                repo,
+                Clock.fixed(Instant.parse("2026-08-01T12:00:00Z"), ZoneOffset.UTC),
+                (name, uuid) -> "Veteran".equalsIgnoreCase(name)
+        );
+
+        var result = withReturningLookup.grant("Veteran", Duration.ofDays(30), OperationType.PURCHASE, metadata);
+        PlayerEntity veteran = result.operation().getAfter();
+
+        assertEquals(now.plusDays(30), veteran.getValidUntil());
+        assertEquals(0L, veteran.pendingSecondsOrZero());
+        assertTrue(veteran.getHasJoined());
+        assertTrue(veteran.getPaid());
+    }
+
+    @Test
+    void paidStatusAppliesOnlyToCurrentContinuousPeriod() {
+        // 1. no pass + gift -> unpaid
+        var step1 = joinedAt("2026-08-01T12:00:00Z").grant("Player", Duration.ofDays(5), OperationType.GIFT, metadata);
+        assertFalse(step1.operation().getAfter().getPaid());
+
+        // 2. unpaid + gift -> still unpaid
+        var step2 = joinedAt("2026-08-02T12:00:00Z").grant("Player", Duration.ofDays(3), OperationType.GIFT, metadata);
+        assertFalse(step2.operation().getAfter().getPaid());
+
+        // 3. unpaid + payment -> paid
+        var step3 = joinedAt("2026-08-03T12:00:00Z").grant("Player", Duration.ofDays(10), OperationType.PURCHASE, metadata);
+        assertTrue(step3.operation().getAfter().getPaid());
+
+        // 4. paid + gift -> still paid
+        var step4 = joinedAt("2026-08-04T12:00:00Z").grant("Player", Duration.ofDays(2), OperationType.GIFT, metadata);
+        assertTrue(step4.operation().getAfter().getPaid());
+
+        // 5. paid + payment -> still paid
+        var step5 = joinedAt("2026-08-05T12:00:00Z").grant("Player", Duration.ofDays(5), OperationType.PURCHASE, metadata);
+        assertTrue(step5.operation().getAfter().getPaid());
+
+        // 6. After full expiration (validUntil is Aug 26) -> old paid does NOT carry over to a new gift period
+        var afterExpiryGift = joinedAt("2026-09-01T12:00:00Z").grant("Player", Duration.ofDays(7), OperationType.GIFT, metadata);
+        assertFalse(afterExpiryGift.operation().getAfter().getPaid());
+        assertEquals(LocalDateTime.of(2026, 9, 8, 12, 0), afterExpiryGift.operation().getAfter().getValidUntil());
+
+        // 7. After full expiration again -> no pass + payment -> paid
+        var afterExpiryPay = joinedAt("2026-10-01T12:00:00Z").grant("Player", Duration.ofDays(30), OperationType.PURCHASE, metadata);
+        assertTrue(afterExpiryPay.operation().getAfter().getPaid());
+    }
+
+    @Test
+    void undoOfOnlyPurchaseInPeriodResetsPaidFlag() {
+        joinedAt("2026-08-01T12:00:00Z").grant("Player", Duration.ofDays(5), OperationType.GIFT, metadata);
+        var purchase = joinedAt("2026-08-02T12:00:00Z").grant("Player", Duration.ofDays(10), OperationType.PURCHASE, metadata);
+        assertTrue(purchase.operation().getAfter().getPaid());
+
+        var undone = joinedAt("2026-08-02T13:00:00Z").undo("Player", purchase.operation().getId(), metadata);
+        assertFalse(undone.operation().getAfter().getPaid());
+        assertEquals(now.plusDays(5), undone.operation().getAfter().getValidUntil());
+    }
+
+    @Test
+    void clampedPendingAdjustmentRecordsActualDeltaSoUndoRestoresOnlyRemovedDuration() {
+        var fresh = at("2026-08-01T12:00:00Z");
+        fresh.grant("Newbie", Duration.ofDays(1), OperationType.GIFT, metadata);
+
+        var adjusted = fresh.adjust("Newbie", Duration.ofDays(-30), metadata);
+        assertEquals(0L, adjusted.operation().getAfter().pendingSecondsOrZero());
+        assertEquals(-Duration.ofDays(1).getSeconds(), adjusted.operation().getDurationSeconds());
+
+        var undone = fresh.undo("Newbie", adjusted.operation().getId(), metadata);
+        assertEquals(Duration.ofDays(1).getSeconds(), undone.operation().getAfter().pendingSecondsOrZero());
+        assertEquals(Duration.ofDays(1).getSeconds(), undone.operation().getDurationSeconds());
     }
 
     @Test
@@ -258,6 +369,10 @@ class PlayerOperationServiceTest {
     }
 
     private PlayerOperationService at(String instant) {
-        return new PlayerOperationService(repo, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
+        return new PlayerOperationService(repo, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC), PlayerPlayedLookup.never());
+    }
+
+    private PlayerOperationService joinedAt(String instant) {
+        return new PlayerOperationService(repo, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC), (name, uuid) -> true);
     }
 }

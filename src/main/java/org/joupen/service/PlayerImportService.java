@@ -34,7 +34,8 @@ public class PlayerImportService {
             Optional<PlayerEntity> ex = repo.findByName(name);
             if (ex.isPresent()) continue;
 
-            PlayerEntity entity = new PlayerEntity(name, true, INITIAL_UUID.getUuid(), now.plus(duration), now);
+            PlayerEntity entity = new PlayerEntity(null, INITIAL_UUID.getUuid(), name, null, now, true, false, null, null,
+                    duration.getSeconds(), false);
 
             imported.add(entity);
         }

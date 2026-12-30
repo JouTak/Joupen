@@ -121,22 +121,6 @@ public class PlayerJoinEventHandler implements Listener {
             return;
         }
 
-        PlayerEntity playerEntity = optionalEntity.orElseThrow();
-
-        // Обновляем UUID и продлеваем подписку, если это первый вход
-        UUID uuid = playerEntity.getUuid();
-        if (uuid.equals(INITIAL_UUID.getUuid())) {
-            try {
-                OperationResult bindResult = operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
-                playerEntity = bindResult.operation().getAfter();
-                log.info("Updated UUID for player {} to {}",
-                        playerEntity.getName(), player.getUniqueId());
-            } catch (Exception e) {
-                log.error("Failed to update player {} in repository: {}", playerEntity.getName(), e.getMessage());
-                throw new RuntimeException("Failed to update player data", e);
-            }
-        }
-
         playerLoginEvent.allow();
     }
 
@@ -145,7 +129,7 @@ public class PlayerJoinEventHandler implements Listener {
         try {
             handleActualJoin(event.getPlayer());
         } catch (RuntimeException e) {
-            log.error("Failed to grant daily temporary bonus for {}", event.getPlayer().getName(), e);
+            log.error("Failed to finalize login for {}", event.getPlayer().getName(), e);
         }
     }
 
@@ -157,8 +141,23 @@ public class PlayerJoinEventHandler implements Listener {
         if (optionalEntity.isEmpty()) {
             return;
         }
+
         PlayerEntity playerEntity = optionalEntity.get();
         LocalDateTime now = LocalDateTime.now(clock);
+        boolean hasPlayedBefore = player.hasPlayedBefore();
+
+        // Обновляем UUID и активируем pending-проходку при фактическом входе
+        UUID uuid = playerEntity.getUuid();
+        boolean needsBind = !playerEntity.hasJoinedOrBound()
+                || uuid.equals(INITIAL_UUID.getUuid())
+                || playerEntity.pendingSecondsOrZero() > 0;
+        if (needsBind) {
+            OperationResult bindResult = operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
+            playerEntity = bindResult.operation().getAfter();
+            log.info("Updated UUID for player {} to {}",
+                    playerEntity.getName(), player.getUniqueId());
+        }
+
         boolean globalWindowActive = globalAccessWindowService != null && globalAccessWindowService.isActive(now);
         if (playerAccessService.shouldGrantTemporaryBonus(playerEntity, globalWindowActive, now)) {
             operations.bindOnTemporaryAccess(playerEntity.getName(), player.getUniqueId(), now);

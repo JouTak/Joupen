@@ -214,6 +214,36 @@ public class InfoCommandTest {
     }
 
     @Test
+    void execute_pendingPass_shouldShowPendingDuration() {
+        PlayerEntity entity = new PlayerEntity(1L, org.joupen.enums.UUIDTypes.INITIAL_UUID.getUuid(), "PendingPlayer",
+                null, LocalDateTime.now(), true, true, null, null, 86400L * 35, false);
+        PlayerDto dto = PlayerDto.builder()
+                .name("PendingPlayer")
+                .uuid(entity.getUuid())
+                .lastProlongDate(entity.getLastProlongDate())
+                .approved(true)
+                .pendingSeconds(86400L * 35)
+                .hasJoined(false)
+                .build();
+
+        when(repo.findByName("PendingPlayer")).thenReturn(Optional.of(entity));
+        when(mapper.entityToDto(entity)).thenReturn(dto);
+
+        BuildContext ctx = BuildContext.builder()
+                .sender(sender)
+                .args(new String[]{"PendingPlayer"})
+                .playerRepository(repo)
+                .playerMapper(mapper)
+                .build();
+
+        new InfoCommand(ctx).execute();
+
+        assertFalse(messages.isEmpty());
+        assertTrue(messages.get(0).contains("ожидает первого входа"));
+        assertTrue(messages.get(0).contains("1m 5d"));
+    }
+
+    @Test
     void execute_activeGlobalWindow_shouldDisplayEventAccessInsteadOfPersonalWindow() {
         LocalDateTime now = LocalDateTime.now().withNano(0);
         PlayerEntity entity = new PlayerEntity(1L, UUID.randomUUID(), "TestSender",

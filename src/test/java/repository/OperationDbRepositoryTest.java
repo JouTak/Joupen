@@ -16,11 +16,17 @@ import org.joupen.domain.OperationType;
 import org.joupen.domain.PlayerEntity;
 import org.joupen.domain.PlayerOperation;
 import org.joupen.repository.impl.PlayerRepositoryDbImpl;
+import org.joupen.service.PlayerOperationService;
+import org.joupen.service.PlayerPlayedLookup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -118,6 +124,83 @@ class OperationDbRepositoryTest {
     }
 
     @Test
+    void pendingPassAndHasJoinedPersistInSqlAndActivateOnFirstJoin() {
+        Clock day1Clock = Clock.fixed(Instant.parse("2026-08-01T12:00:00Z"), ZoneOffset.UTC);
+        PlayerOperationService opsDay1 = new PlayerOperationService(repo, day1Clock, PlayerPlayedLookup.never());
+        OperationMetadata meta = OperationMetadata.system("test");
+
+        opsDay1.approval("FreshSql", true, meta);
+        opsDay1.grant("FreshSql", Duration.ofDays(10), OperationType.GIFT, meta);
+        opsDay1.grant("FreshSql", Duration.ofDays(30), OperationType.PURCHASE, meta);
+
+        PlayerEntity pending = repo.findByName("FreshSql").orElseThrow();
+        assertNull(pending.getValidUntil());
+        assertEquals(Duration.ofDays(40).getSeconds(), pending.pendingSecondsOrZero());
+        assertFalse(pending.getHasJoined());
+        assertTrue(pending.getPaid());
+
+        UUID uuid = UUID.randomUUID();
+        Clock joinClock = Clock.fixed(Instant.parse("2026-10-01T15:00:00Z"), ZoneOffset.UTC);
+        PlayerOperationService opsJoin = new PlayerOperationService(repo, joinClock, PlayerPlayedLookup.never());
+        opsJoin.bindOnLogin("FreshSql", uuid, false);
+
+        PlayerEntity active = repo.findByUuid(uuid).orElseThrow();
+        assertTrue(active.getHasJoined());
+        assertEquals(0L, active.pendingSecondsOrZero());
+        assertEquals(LocalDateTime.of(2026, 11, 10, 15, 0), active.getValidUntil());
+        assertTrue(active.getPaid());
+    }
+
+    @Test
+    void legacyUnjoinedPurchaseWithInitialUuidMigratesToPendingAndAllowsLateFirstLogin() throws Exception {
+        HikariConfig config = new HikariConfig();
+        config.setJdbcUrl("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        try (HikariDataSource legacyDs = new HikariDataSource(config)) {
+            runLiquibase(legacyDs, "db/changelog/changes/001-create-users-table.yaml");
+            runLiquibase(legacyDs, "db/changelog/changes/002-add-access-fields.yaml");
+            runLiquibase(legacyDs, "db/changelog/changes/003-add-operation-history.yaml");
+
+            try (var conn = legacyDs.getConnection(); var st = conn.createStatement()) {
+                st.executeUpdate("""
+                        INSERT INTO players (name, uuid, last_prolong_date, valid_until, paid, approved)
+                        VALUES ('LegacyBuyer', '00000000-0000-0000-0000-000000000000',
+                                '2026-01-01 12:00:00', '2026-01-31 12:00:00', TRUE, TRUE)
+                        """);
+            }
+
+            runLiquibase(legacyDs, "db/changelog/changes/005-add-pending-pass-fields.yaml");
+
+            DatabaseManager manager = mock(DatabaseManager.class);
+            when(manager.getDslContext()).thenReturn(DSL.using(legacyDs, SQLDialect.H2));
+            PlayerRepositoryDbImpl migratedRepo = new PlayerRepositoryDbImpl(new TransactionManager(manager));
+
+            PlayerEntity migrated = migratedRepo.findByName("LegacyBuyer").orElseThrow();
+            assertFalse(migrated.getHasJoined());
+            assertNull(migrated.getValidUntil());
+            assertEquals(Duration.ofDays(30).getSeconds(), migrated.pendingSecondsOrZero());
+            assertTrue(migrated.getPaid());
+
+            LocalDateTime lateJoin = LocalDateTime.of(2026, 12, 30, 15, 0);
+            var access = new org.joupen.service.PlayerAccessService();
+            assertEquals(org.joupen.service.AccessDecision.ALLOWED, access.evaluate(java.util.Optional.of(migrated), false, lateJoin));
+
+            UUID realUuid = UUID.randomUUID();
+            PlayerOperationService ops = new PlayerOperationService(
+                    migratedRepo,
+                    Clock.fixed(Instant.parse("2026-12-30T15:00:00Z"), ZoneOffset.UTC),
+                    PlayerPlayedLookup.never()
+            );
+            ops.bindOnLogin("LegacyBuyer", realUuid, false);
+
+            PlayerEntity activated = migratedRepo.findByUuid(realUuid).orElseThrow();
+            assertTrue(activated.getHasJoined());
+            assertEquals(0L, activated.pendingSecondsOrZero());
+            assertEquals(lateJoin.plusDays(30), activated.getValidUntil());
+            assertTrue(activated.getPaid());
+        }
+    }
+
+    @Test
     void findOperationByExternalKey_returnsSavedOperationWithoutLockingMutation() {
         OperationResult saved = apply("request-lookup");
         String externalKey = new OperationMetadata("Test", "test", "Admin", "request-lookup").externalKey();
@@ -127,6 +210,13 @@ class OperationDbRepositoryTest {
         assertTrue(found.isPresent());
         assertEquals(saved.operation().getId(), found.get().getId());
         assertTrue(repo.findOperationByExternalKey("missing-key").isEmpty());
+    }
+
+    private void runLiquibase(HikariDataSource ds, String changelog) throws Exception {
+        var database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(new JdbcConnection(ds.getConnection()));
+        try (Liquibase liquibase = new Liquibase(changelog, new ClassLoaderResourceAccessor(), database)) {
+            liquibase.update("");
+        }
     }
 
     private OperationResult apply(String externalId) {

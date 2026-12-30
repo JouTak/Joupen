@@ -33,4 +33,10 @@ public class PlayerDto {
     private LocalDateTime temporaryAccessFrom;
 
     private LocalDateTime temporaryAccessUntil;
+
+    @Builder.Default
+    private Long pendingSeconds = 0L;
+
+    @Builder.Default
+    private Boolean hasJoined = false;
 }

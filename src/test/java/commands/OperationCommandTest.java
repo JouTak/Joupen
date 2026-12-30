@@ -68,14 +68,15 @@ class OperationCommandTest {
     @Test
     void adjustmentUndoAndHistoryWorkThroughCommandFactory() {
         execute("prolong", "Player", "10d", "Initial", "purchase");
-        var end = repo.findByName("Player").orElseThrow().getValidUntil();
+        long pending = repo.findByName("Player").orElseThrow().pendingSecondsOrZero();
+        assertEquals(Duration.ofDays(10).getSeconds(), pending);
         execute("adjust", "Player", "-3d", "Wrong", "amount");
         var adjustment = service.getOperations().history("Player", 1).get(0);
-        assertEquals(end.minusDays(3), adjustment.getAfter().getValidUntil());
+        assertEquals(Duration.ofDays(7).getSeconds(), adjustment.getAfter().pendingSecondsOrZero());
         assertEquals("Admin", adjustment.getMetadata().initiator());
         assertEquals("Wrong amount", adjustment.getMetadata().reason());
         execute("undo", "Player", adjustment.getId().toString(), "Correction");
-        assertEquals(end, repo.findByName("Player").orElseThrow().getValidUntil());
+        assertEquals(pending, repo.findByName("Player").orElseThrow().pendingSecondsOrZero());
         execute("history", "Player");
         assertTrue(inbox.stream().anyMatch(line -> line.contains("MANUAL_ADJUSTMENT -3d") && line.contains("Admin")));
         assertTrue(inbox.stream().anyMatch(line -> line.contains("undo=" + adjustment.getId())));

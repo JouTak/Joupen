@@ -49,12 +49,12 @@ public class PlayerServiceTest {
         AtomicInteger events = new AtomicInteger(0);
         EventUtils.register(PlayerProlongedEvent.class, e -> events.incrementAndGet());
 
-        var before = LocalDateTime.now();
         var res = service.prolongOne("Neo", Duration.ofDays(5), false);
 
         assertEquals("Neo", res.getName());
-        assertNotNull(res.getValidUntil());
-        assertTrue(res.getValidUntil().isAfter(before));
+        assertNull(res.getValidUntil());
+        assertEquals(Duration.ofDays(5).getSeconds(), res.pendingSecondsOrZero());
+        assertFalse(Boolean.TRUE.equals(res.getHasJoined()));
         assertTrue(Boolean.TRUE.equals(res.getPaid()));
 
         verify(repo).save(any(PlayerEntity.class));
@@ -123,20 +123,25 @@ public class PlayerServiceTest {
     }
 
     @Test
-    void prolongAll_shouldSkipUnpaid_ifNotGift() {
-        PlayerEntity paid = new PlayerEntity(1L, UUID.randomUUID(), "Paid", LocalDateTime.now(), LocalDateTime.now(), true);
-        PlayerEntity unpaid = new PlayerEntity(2L, UUID.randomUUID(), "Unpaid", LocalDateTime.now(), LocalDateTime.now(), false);
+    void prolongAll_shouldSkipUnpaidAndExpiredPaid_ifNotGift() {
+        LocalDateTime now = LocalDateTime.now();
+        PlayerEntity activePaid = new PlayerEntity(1L, UUID.randomUUID(), "Paid", now.plusDays(5), now.minusDays(5), true);
+        PlayerEntity pendingPaid = new PlayerEntity(2L, org.joupen.enums.UUIDTypes.INITIAL_UUID.getUuid(), "PendingPaid",
+                null, now, true, true, null, null, 86400L * 10, false);
+        PlayerEntity expiredPaid = new PlayerEntity(3L, UUID.randomUUID(), "ExpiredPaid", now.minusDays(1), now.minusDays(31), true);
+        PlayerEntity unpaid = new PlayerEntity(4L, UUID.randomUUID(), "Unpaid", now.plusDays(5), now.minusDays(5), false);
 
-        when(repo.findAll()).thenReturn(List.of(paid, unpaid));
-
-        when(repo.findByName("Paid")).thenReturn(Optional.of(paid));
-        verify(repo, never()).findByName("Unpaid");
+        when(repo.findAll()).thenReturn(List.of(activePaid, pendingPaid, expiredPaid, unpaid));
+        when(repo.findByName("Paid")).thenReturn(Optional.of(activePaid));
+        when(repo.findByName("PendingPaid")).thenReturn(Optional.of(pendingPaid));
 
         doNothing().when(repo).updateByName(any(), anyString());
         service.prolongAll(Duration.ofDays(3), false);
 
         verify(repo, atLeastOnce()).updateByName(argThat(p -> p.getName().equals("Paid")), eq("Paid"));
+        verify(repo, atLeastOnce()).updateByName(argThat(p -> p.getName().equals("PendingPaid")), eq("PendingPaid"));
         verify(repo, never()).save(any());
+        verify(repo, never()).updateByName(argThat(p -> p.getName().equals("ExpiredPaid")), eq("ExpiredPaid"));
         verify(repo, never()).updateByName(argThat(p -> p.getName().equals("Unpaid")), eq("Unpaid"));
     }
 

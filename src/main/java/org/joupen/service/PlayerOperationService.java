@@ -27,14 +27,20 @@ import static org.joupen.enums.UUIDTypes.INITIAL_UUID;
 public class PlayerOperationService {
     private final PlayerRepository repo;
     private final Clock clock;
+    private final PlayerPlayedLookup playedLookup;
 
     public PlayerOperationService(PlayerRepository repo) {
-        this(repo, Clock.systemDefaultZone());
+        this(repo, Clock.systemDefaultZone(), PlayerPlayedLookup.bukkit());
     }
 
     public PlayerOperationService(PlayerRepository repo, Clock clock) {
+        this(repo, clock, PlayerPlayedLookup.bukkit());
+    }
+
+    public PlayerOperationService(PlayerRepository repo, Clock clock, PlayerPlayedLookup playedLookup) {
         this.repo = repo;
         this.clock = clock;
+        this.playedLookup = playedLookup;
     }
 
     public OperationResult grant(String name, Duration duration, OperationType type, OperationMetadata metadata) {
@@ -48,12 +54,28 @@ public class PlayerOperationService {
         }
         return apply(name, metadata, type + ":" + seconds + ":" + uuid, (current, history) -> {
             PlayerEntity after = current.map(PlayerOperation::snapshot).orElseGet(() -> newPlayer(name));
-            if (current.isEmpty()) after.setPaid(type == OperationType.PURCHASE);
+            LocalDateTime now = now();
             if (uuid != null) after.setUuid(uuid);
-            LocalDateTime base = after.getValidUntil();
-            if (base == null || base.isBefore(now())) base = now();
-            after.setValidUntil(base.plusSeconds(seconds));
-            if (type == OperationType.PURCHASE) after.setLastProlongDate(now());
+            boolean alreadyJoined = isAlreadyJoined(after);
+            boolean hasCurrentPeriod = hasCurrentPass(after, now);
+            boolean payment = type == OperationType.PURCHASE;
+
+            if (!hasCurrentPeriod) {
+                after.setPaid(payment);
+            } else if (payment) {
+                after.setPaid(true);
+            }
+
+            if (!alreadyJoined && !isPassActive(after, now)) {
+                after.setPendingSeconds(Math.addExact(after.pendingSecondsOrZero(), seconds));
+                after.setValidUntil(null);
+            } else {
+                if (alreadyJoined) after.setHasJoined(true);
+                LocalDateTime base = after.getValidUntil();
+                if (base == null || base.isBefore(now)) base = now;
+                after.setValidUntil(base.plusSeconds(seconds));
+            }
+            if (payment) after.setLastProlongDate(now);
             return operation(current, after, type, seconds);
         });
     }
@@ -62,11 +84,32 @@ public class PlayerOperationService {
         long seconds = durationSeconds(duration);
         return apply(name, metadata, "ADJUST:" + seconds, (current, history) -> {
             PlayerEntity after = current.map(PlayerOperation::snapshot).orElseGet(() -> newPlayer(name));
-            LocalDateTime base = after.getValidUntil();
-            if (seconds < 0 && base == null) throw new OperationException("pass-not-found");
-            if (seconds > 0 && (base == null || base.isBefore(now()))) base = now();
-            after.setValidUntil(base.plusSeconds(seconds));
-            return operation(current, after, OperationType.MANUAL_ADJUSTMENT, seconds);
+            LocalDateTime now = now();
+            boolean alreadyJoined = isAlreadyJoined(after);
+            boolean hasCurrentPeriod = hasCurrentPass(after, now);
+            long appliedSeconds = seconds;
+
+            if (!alreadyJoined && (after.pendingSecondsOrZero() > 0 || seconds > 0 && !isPassActive(after, now))) {
+                if (seconds > 0) {
+                    if (!hasCurrentPeriod) after.setPaid(false);
+                    after.setPendingSeconds(Math.addExact(after.pendingSecondsOrZero(), seconds));
+                    after.setValidUntil(null);
+                } else {
+                    long pending = after.pendingSecondsOrZero();
+                    long updated = Math.max(0L, pending + seconds);
+                    appliedSeconds = updated - pending;
+                    after.setPendingSeconds(updated);
+                    if (updated == 0L && !isPassActive(after, now)) after.setPaid(false);
+                }
+            } else {
+                LocalDateTime base = after.getValidUntil();
+                if (seconds < 0 && base == null) throw new OperationException("pass-not-found");
+                if (seconds > 0 && !hasCurrentPeriod) after.setPaid(false);
+                if (seconds > 0 && (base == null || base.isBefore(now))) base = now;
+                after.setValidUntil(base.plusSeconds(seconds));
+                if (!hasCurrentPass(after, now)) after.setPaid(false);
+            }
+            return operation(current, after, OperationType.MANUAL_ADJUSTMENT, appliedSeconds);
         });
     }
 
@@ -109,8 +152,33 @@ public class PlayerOperationService {
                     after.setTemporaryAccessUntil(original.getBefore() == null ? null : original.getBefore().getTemporaryAccessUntil());
                 }
                 default -> {
-                    if (after.getValidUntil() == null) throw new OperationException("pass-not-found");
-                    after.setValidUntil(after.getValidUntil().plusSeconds(seconds));
+                    LocalDateTime now = now();
+                    if (after.pendingSecondsOrZero() > 0
+                            || seconds > 0 && !Boolean.TRUE.equals(after.getHasJoined()) && after.getValidUntil() == null) {
+                        if (seconds < 0) {
+                            long pending = after.pendingSecondsOrZero();
+                            long subtract = Math.abs(seconds);
+                            if (pending >= subtract) {
+                                after.setPendingSeconds(pending - subtract);
+                            } else {
+                                after.setPendingSeconds(0L);
+                                long remaining = subtract - pending;
+                                if (after.getValidUntil() != null) {
+                                    after.setValidUntil(after.getValidUntil().minusSeconds(remaining));
+                                }
+                            }
+                        } else {
+                            after.setPendingSeconds(Math.addExact(after.pendingSecondsOrZero(), seconds));
+                        }
+                    } else {
+                        if (after.getValidUntil() == null) throw new OperationException("pass-not-found");
+                        after.setValidUntil(after.getValidUntil().plusSeconds(seconds));
+                    }
+                    if (!hasCurrentPass(after, now)) {
+                        after.setPaid(false);
+                    } else if (original.getType() == OperationType.PURCHASE && !hasOtherActivePurchase(history, reversed, original.getId())) {
+                        after.setPaid(false);
+                    }
                 }
             }
             PlayerOperation undo = operation(current, after, OperationType.UNDO, seconds);
@@ -123,14 +191,24 @@ public class PlayerOperationService {
         OperationMetadata metadata = new OperationMetadata(null, "login", name, uuid.toString());
         return apply(name, metadata, "FIRST_JOIN:" + uuid, (current, history) -> {
             PlayerEntity after = current.map(PlayerOperation::snapshot).orElseThrow(() -> new OperationException("player-not-found"));
+            LocalDateTime now = now();
             long seconds = 0;
-            if (INITIAL_UUID.getUuid().equals(after.getUuid()) && !hasPlayedBefore
+            long pending = after.pendingSecondsOrZero();
+            if (pending > 0) {
+                LocalDateTime base = after.getValidUntil();
+                if (base == null || base.isBefore(now)) base = now;
+                after.setValidUntil(base.plusSeconds(pending));
+                after.setPendingSeconds(0L);
+                after.setLastProlongDate(now);
+                seconds = pending;
+            } else if (INITIAL_UUID.getUuid().equals(after.getUuid()) && !hasPlayedBefore
                     && after.getValidUntil() != null && after.getLastProlongDate() != null) {
-                seconds = Duration.ofDays(ChronoUnit.DAYS.between(after.getLastProlongDate(), now())).getSeconds();
+                seconds = Duration.ofDays(ChronoUnit.DAYS.between(after.getLastProlongDate(), now)).getSeconds();
                 after.setValidUntil(after.getValidUntil().plusSeconds(seconds));
-                after.setLastProlongDate(now());
+                after.setLastProlongDate(now);
             }
             after.setUuid(uuid);
+            after.setHasJoined(true);
             return operation(current, after, OperationType.FIRST_JOIN, seconds);
         });
     }
@@ -172,7 +250,9 @@ public class PlayerOperationService {
         return apply(player.getName(), metadata, "IMPORT:" + Utils.toJson(player), (current, history) -> {
             if (current.isPresent()) throw new OperationException("player-already-exists");
             LocalDateTime from = player.getLastProlongDate() == null ? now() : player.getLastProlongDate();
-            long seconds = player.getValidUntil() == null ? 0 : Duration.between(from, player.getValidUntil()).getSeconds();
+            long seconds = player.pendingSecondsOrZero() > 0
+                    ? player.pendingSecondsOrZero()
+                    : (player.getValidUntil() == null ? 0 : Duration.between(from, player.getValidUntil()).getSeconds());
             return operation(current, PlayerOperation.snapshot(player), OperationType.IMPORT, seconds);
         });
     }
@@ -214,6 +294,35 @@ public class PlayerOperationService {
     private PlayerOperation operation(Optional<PlayerEntity> before, PlayerEntity after, OperationType type, long seconds) {
         return PlayerOperation.builder().type(type).durationSeconds(seconds).occurredAt(now())
                 .before(before.map(PlayerOperation::snapshot).orElse(null)).after(after).build();
+    }
+
+    private boolean isAlreadyJoined(PlayerEntity entity) {
+        if (entity.hasJoinedOrBound()) return true;
+        return playedLookup.hasPlayedBefore(entity.getName(), entity.getUuid());
+    }
+
+    private boolean isPassActive(PlayerEntity entity, LocalDateTime now) {
+        return entity != null && entity.getValidUntil() != null && entity.getValidUntil().isAfter(now);
+    }
+
+    private boolean hasCurrentPass(PlayerEntity entity, LocalDateTime now) {
+        return entity != null && (isPassActive(entity, now) || entity.pendingSecondsOrZero() > 0);
+    }
+
+    private boolean hasOtherActivePurchase(List<PlayerOperation> history, Set<Long> reversed, Long excludedId) {
+        for (int i = history.size() - 1; i >= 0; i--) {
+            PlayerOperation op = history.get(i);
+            if (op.getType() == OperationType.PURCHASE
+                    && !op.getId().equals(excludedId)
+                    && !reversed.contains(op.getId())) {
+                return true;
+            }
+            if (op.getType() != OperationType.APPROVAL && op.getType() != OperationType.TEMPORARY_ACCESS
+                    && (op.getBefore() == null || !hasCurrentPass(op.getBefore(), op.getOccurredAt()))) {
+                break;
+            }
+        }
+        return false;
     }
 
     private PlayerEntity newPlayer(String name) {

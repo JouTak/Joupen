@@ -16,7 +16,7 @@ public final class OperationMessages {
             Map.entry("history-empty", "На этой странице нет операций."),
             Map.entry("history-entry", "#{id} | {date} | {type} {duration}\n{reason} | {source} | {initiator} | external={externalId} | undo={reverses}\nСрок: {before} → {after}; approval: {approvedBefore} → {approvedAfter}; temporary: {temporaryBefore} → {temporaryAfter}"),
             Map.entry("invalid-arguments", "Проверь аргументы команды: /joupen help."),
-            Map.entry("invalid-duration", "Укажи ненулевое время: 1mo, 3d, 2h, 30m. Минус разрешён только для adjust."),
+            Map.entry("invalid-duration", "Укажи ненулевое время: 1m, 3d, 2h, 30mi. Минус разрешён только для adjust."),
             Map.entry("invalid-metadata", "Проверь источник и внешний ID операции."),
             Map.entry("external-id-conflict", "Этот внешний ID уже использован для другого запроса."),
             Map.entry("operation-not-found", "Операция не найдена."),

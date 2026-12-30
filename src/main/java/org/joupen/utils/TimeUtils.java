@@ -39,7 +39,7 @@ public final class TimeUtils {
             throw new IllegalArgumentException("Duration string is blank");
         }
 
-        Pattern pattern = Pattern.compile("(\\d+)(mo|[dhm])", Pattern.CASE_INSENSITIVE);
+        Pattern pattern = Pattern.compile("(\\d+)(mo|mi|[mdh])", Pattern.CASE_INSENSITIVE);
         Matcher matcher = pattern.matcher(durationStr.toLowerCase());
 
         long days = 0;
@@ -57,10 +57,10 @@ public final class TimeUtils {
             String unit = matcher.group(2);
 
             switch (unit) {
-                case "mo" -> months = Math.addExact(months, value);
+                case "m", "mo" -> months = Math.addExact(months, value);
                 case "d" -> days = Math.addExact(days, value);
                 case "h" -> hours = Math.addExact(hours, value);
-                case "m" -> minutes = Math.addExact(minutes, value);
+                case "mi" -> minutes = Math.addExact(minutes, value);
                 default -> throw new IllegalArgumentException("Unknown duration unit: " + unit);
             }
         }
@@ -131,7 +131,7 @@ public final class TimeUtils {
     // --- твой существующий метод форматирования ---
     public static String formatDuration(Duration duration) {
         if (duration == null) {
-            return "0m";
+            return "0mi";
         }
         if (duration.isNegative()) return "-" + formatDuration(duration.negated());
 
@@ -142,14 +142,14 @@ public final class TimeUtils {
         long minutes = duration.toMinutesPart();
 
         StringBuilder sb = new StringBuilder();
-        if (months > 0) sb.append(months).append("mo ");
+        if (months > 0) sb.append(months).append("m ");
         if (days > 0) sb.append(days).append("d ");
         if (hours > 0) sb.append(hours).append("h ");
-        if (minutes > 0) sb.append(minutes).append("m");
+        if (minutes > 0) sb.append(minutes).append("mi");
 
         String result = sb.toString().trim();
         log.info("Formatted duration: {}", result);
-        return result.isEmpty() ? "0m" : result;
+        return result.isEmpty() ? "0mi" : result;
     }
 
     // --- новый метод: человекочитаемый формат с склонениями ---

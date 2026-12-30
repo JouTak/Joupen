@@ -91,7 +91,6 @@ public class PlayerProlongBukkitEventTest {
             }
         }, MockBukkit.createMockPlugin());
 
-        LocalDateTime before = LocalDateTime.now();
         service.prolongOne("NewPlayer", Duration.ofDays(7), false);
 
         assertNotNull(capturedEvent.get());
@@ -99,7 +98,7 @@ public class PlayerProlongBukkitEventTest {
         assertEquals("NewPlayer", event.getName());
         assertFalse(event.isGift());
         assertEquals(Duration.ofDays(7), event.getDuration());
-        assertTrue(event.getValidUntil().isAfter(before));
+        assertNull(event.getValidUntil());
     }
 
     @Test
