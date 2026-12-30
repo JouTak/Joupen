@@ -16,11 +16,17 @@ import org.joupen.domain.OperationType;
 import org.joupen.domain.PlayerEntity;
 import org.joupen.domain.PlayerOperation;
 import org.joupen.repository.impl.PlayerRepositoryDbImpl;
+import org.joupen.service.PlayerOperationService;
+import org.joupen.service.PlayerPlayedLookup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -115,6 +121,34 @@ class OperationDbRepositoryTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void pendingPassAndHasJoinedPersistInSqlAndActivateOnFirstJoin() {
+        Clock day1Clock = Clock.fixed(Instant.parse("2026-08-01T12:00:00Z"), ZoneOffset.UTC);
+        PlayerOperationService opsDay1 = new PlayerOperationService(repo, day1Clock, PlayerPlayedLookup.never());
+        OperationMetadata meta = OperationMetadata.system("test");
+
+        opsDay1.approval("FreshSql", true, meta);
+        opsDay1.grant("FreshSql", Duration.ofDays(10), OperationType.GIFT, meta);
+        opsDay1.grant("FreshSql", Duration.ofDays(30), OperationType.PURCHASE, meta);
+
+        PlayerEntity pending = repo.findByName("FreshSql").orElseThrow();
+        assertNull(pending.getValidUntil());
+        assertEquals(Duration.ofDays(40).getSeconds(), pending.pendingSecondsOrZero());
+        assertFalse(pending.getHasJoined());
+        assertTrue(pending.getPaid());
+
+        UUID uuid = UUID.randomUUID();
+        Clock joinClock = Clock.fixed(Instant.parse("2026-10-01T15:00:00Z"), ZoneOffset.UTC);
+        PlayerOperationService opsJoin = new PlayerOperationService(repo, joinClock, PlayerPlayedLookup.never());
+        opsJoin.bindOnLogin("FreshSql", uuid, false);
+
+        PlayerEntity active = repo.findByUuid(uuid).orElseThrow();
+        assertTrue(active.getHasJoined());
+        assertEquals(0L, active.pendingSecondsOrZero());
+        assertEquals(LocalDateTime.of(2026, 11, 10, 15, 0), active.getValidUntil());
+        assertTrue(active.getPaid());
     }
 
     private OperationResult apply(String externalId) {

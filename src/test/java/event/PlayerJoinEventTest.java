@@ -2,17 +2,28 @@ package event;
 
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.joupen.database.TransactionManager;
+import org.joupen.domain.OperationMetadata;
+import org.joupen.domain.OperationType;
 import org.joupen.domain.PlayerEntity;
 import org.joupen.events.PlayerJoinEventHandler;
 import org.joupen.repository.PlayerRepository;
+import org.joupen.repository.impl.PlayerRepositoryFileImpl;
+import org.joupen.service.PlayerOperationService;
+import org.joupen.service.PlayerPlayedLookup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -243,5 +254,29 @@ public class PlayerJoinEventTest extends BaseTest {
         assertEquals(playerUuid, updatedPlayer.getUuid());
         assertEquals(validUntil, updatedPlayer.getValidUntil());
         assertEquals(lastProlongDate, updatedPlayer.getLastProlongDate());
+    }
+
+    @Test
+    void newApprovedPlayerWithPendingPass_activatesFullAccumulatedDurationOnFirstLogin(@TempDir Path tempDir) {
+        org.joupen.utils.JoupenProperties.playersFilepath = tempDir.resolve("players.json").toString();
+        PlayerRepositoryFileImpl realRepo = new PlayerRepositoryFileImpl();
+        Clock grantClock = Clock.fixed(Instant.parse("2026-08-01T12:00:00Z"), ZoneOffset.UTC);
+        PlayerOperationService ops = new PlayerOperationService(realRepo, grantClock, PlayerPlayedLookup.never());
+
+        ops.approval(TEST_NAME, true, OperationMetadata.system("admin"));
+        ops.grant(TEST_NAME, Duration.ofDays(7), OperationType.GIFT, OperationMetadata.system("event"));
+        ops.grant(TEST_NAME, Duration.ofDays(30), OperationType.PURCHASE, OperationMetadata.system("shop"));
+
+        PlayerJoinEventHandler realHandler = new PlayerJoinEventHandler(realRepo, tempDir.resolve("gifts.txt"));
+        LocalDateTime beforeLogin = LocalDateTime.now().minusSeconds(2);
+        PlayerLoginEvent event = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
+        realHandler.playerJoinEvent(event);
+
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, event.getResult());
+        PlayerEntity activated = realRepo.findByUuid(player.getUniqueId()).orElseThrow();
+        assertTrue(activated.getHasJoined());
+        assertEquals(0L, activated.pendingSecondsOrZero());
+        assertTrue(activated.getPaid());
+        assertTrue(activated.getValidUntil().isAfter(beforeLogin.plusDays(37)));
     }
 }

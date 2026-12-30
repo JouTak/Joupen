@@ -65,8 +65,8 @@ public abstract class OperationCommand implements GameCommand {
         values.put("date", operation.getOccurredAt());
         long seconds = operation.getDurationSeconds();
         values.put("duration", seconds % 60 == 0 ? TimeUtils.formatDuration(Duration.ofSeconds(seconds)) : seconds + "s");
-        values.put("before", display(before == null ? null : before.getValidUntil()));
-        values.put("after", display(after.getValidUntil()));
+        values.put("before", passState(before));
+        values.put("after", passState(after));
         values.put("approvedBefore", before != null && Boolean.TRUE.equals(before.getApproved()));
         values.put("approvedAfter", Boolean.TRUE.equals(after.getApproved()));
         values.put("temporaryBefore", window(before));
@@ -82,6 +82,18 @@ public abstract class OperationCommand implements GameCommand {
     private String window(PlayerEntity player) {
         return player == null || player.getTemporaryAccessUntil() == null ? "-"
                 : player.getTemporaryAccessFrom() + ".." + player.getTemporaryAccessUntil();
+    }
+
+    private String passState(PlayerEntity player) {
+        if (player == null) return "-";
+        long pending = player.pendingSecondsOrZero();
+        if (pending > 0) {
+            String pendingText = "pending " + (pending % 60 == 0
+                    ? TimeUtils.formatDuration(Duration.ofSeconds(pending))
+                    : pending + "s");
+            return player.getValidUntil() == null ? pendingText : player.getValidUntil() + " + " + pendingText;
+        }
+        return display(player.getValidUntil());
     }
 
     private String display(Object value) {

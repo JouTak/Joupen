@@ -18,6 +18,7 @@ import org.joupen.utils.TimeUtils;
 import org.joupen.validation.CommandValidator;
 import org.joupen.validation.Validator;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -86,6 +87,7 @@ public class InfoCommand implements GameCommand, CommandValidator {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime lastProlong = dto.getLastProlongDate();
         LocalDateTime validUntil = dto.getValidUntil();
+        long pendingSeconds = dto.getPendingSeconds() == null ? 0L : dto.getPendingSeconds();
         boolean hasValidUntil = validUntil != null;
         boolean hasLastProlong = lastProlong != null;
         if (hasLastProlong){
@@ -102,14 +104,22 @@ public class InfoCommand implements GameCommand, CommandValidator {
                         .append(Component.text("Проходка активна до: ", NamedTextColor.GREEN))
                         .append(Component.text(validUntilText, NamedTextColor.DARK_GREEN))
                         .appendNewline();
-            }
-            else{
+            } else if (pendingSeconds > 0) {
+                textComponent
+                        .append(Component.text("Проходка ожидает первого входа: ", NamedTextColor.GREEN))
+                        .append(Component.text(TimeUtils.formatDuration(Duration.ofSeconds(pendingSeconds)), NamedTextColor.DARK_GREEN))
+                        .appendNewline();
+            } else {
                 textComponent
                         .append(Component.text("Не имеет активной проходки", NamedTextColor.GREEN))
                         .appendNewline();
             }
-        }
-        else{
+        } else if (pendingSeconds > 0) {
+            textComponent
+                    .append(Component.text("Проходка ожидает первого входа: ", NamedTextColor.GREEN))
+                    .append(Component.text(TimeUtils.formatDuration(Duration.ofSeconds(pendingSeconds)), NamedTextColor.DARK_GREEN))
+                    .appendNewline();
+        } else {
             textComponent
                     .append(Component.text("Неизвестна дата редактирования проходки", NamedTextColor.GREEN))
                     .appendNewline();

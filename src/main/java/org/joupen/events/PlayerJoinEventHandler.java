@@ -97,11 +97,15 @@ public class PlayerJoinEventHandler implements Listener {
 
         PlayerEntity playerEntity = optionalEntity.orElseThrow();
 
-        // Обновляем UUID и продлеваем подписку, если это первый вход
+        // Обновляем UUID и активируем pending-проходку при первом входе
         UUID uuid = playerEntity.getUuid();
-        if (uuid.equals(INITIAL_UUID.getUuid())) {
+        boolean needsBind = !playerEntity.hasJoinedOrBound()
+                || uuid.equals(INITIAL_UUID.getUuid())
+                || playerEntity.pendingSecondsOrZero() > 0;
+        if (needsBind) {
             try {
-                operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
+                OperationResult bindResult = operations.bindOnLogin(playerEntity.getName(), player.getUniqueId(), hasPlayedBefore);
+                playerEntity = bindResult.operation().getAfter();
                 log.info("Updated UUID for player {} to {}",
                         playerEntity.getName(), player.getUniqueId());
             } catch (Exception e) {

@@ -49,12 +49,12 @@ public class PlayerServiceTest {
         AtomicInteger events = new AtomicInteger(0);
         EventUtils.register(PlayerProlongedEvent.class, e -> events.incrementAndGet());
 
-        var before = LocalDateTime.now();
         var res = service.prolongOne("Neo", Duration.ofDays(5), false);
 
         assertEquals("Neo", res.getName());
-        assertNotNull(res.getValidUntil());
-        assertTrue(res.getValidUntil().isAfter(before));
+        assertNull(res.getValidUntil());
+        assertEquals(Duration.ofDays(5).getSeconds(), res.pendingSecondsOrZero());
+        assertFalse(Boolean.TRUE.equals(res.getHasJoined()));
         assertTrue(Boolean.TRUE.equals(res.getPaid()));
 
         verify(repo).save(any(PlayerEntity.class));
