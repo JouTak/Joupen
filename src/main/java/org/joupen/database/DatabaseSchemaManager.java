@@ -39,6 +39,16 @@ public class DatabaseSchemaManager {
             }
             addColumn(connection, statement, "temporary_access_from", "DATETIME NULL");
             addColumn(connection, statement, "temporary_access_until", "DATETIME NULL");
+            addColumn(connection, statement, "pending_seconds", "BIGINT NOT NULL DEFAULT 0");
+            boolean hasJoinedExists = columnExists(connection, "players", "has_joined");
+            if (!hasJoinedExists) {
+                statement.executeUpdate("ALTER TABLE players ADD COLUMN has_joined BOOLEAN NULL");
+            }
+            if (!hasJoinedExists || columnNullable(connection, "players", "has_joined")) {
+                statement.executeUpdate("UPDATE players SET has_joined = TRUE WHERE has_joined IS NULL AND uuid <> '00000000-0000-0000-0000-000000000000'");
+                statement.executeUpdate("UPDATE players SET has_joined = FALSE WHERE has_joined IS NULL");
+                statement.executeUpdate("ALTER TABLE players MODIFY COLUMN has_joined BOOLEAN NOT NULL DEFAULT FALSE");
+            }
             statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS operation_lock (
                         id INT NOT NULL PRIMARY KEY

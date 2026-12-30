@@ -21,6 +21,8 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
+import static org.joupen.enums.UUIDTypes.INITIAL_UUID;
+
 public class PlayerRepositoryFileImpl implements PlayerRepository {
     private static final Object FILE_LOCK = new Object();
 
@@ -149,6 +151,10 @@ public class PlayerRepositoryFileImpl implements PlayerRepository {
             for (FilePlayer player : players) {
                 if (player.getId() == null) player.setId(nextId++);
                 if (player.getApproved() == null) player.setApproved(true);
+                if (player.getPendingSeconds() == null) player.setPendingSeconds(0L);
+                if (player.getHasJoined() == null) {
+                    player.setHasJoined(player.getUuid() != null && !INITIAL_UUID.getUuid().equals(player.getUuid()));
+                }
                 if (player.operations == null) player.operations = new ArrayList<>();
             }
             return players;
@@ -178,7 +184,7 @@ public class PlayerRepositoryFileImpl implements PlayerRepository {
         private FilePlayer(PlayerEntity player, List<PlayerOperation> operations) {
             super(player.getId(), player.getUuid(), player.getName(), player.getValidUntil(), player.getLastProlongDate(),
                     player.getPaid(), Boolean.TRUE.equals(player.getApproved()), player.getTemporaryAccessFrom(),
-                    player.getTemporaryAccessUntil());
+                    player.getTemporaryAccessUntil(), player.pendingSecondsOrZero(), Boolean.TRUE.equals(player.getHasJoined()));
             this.operations = new ArrayList<>(operations);
         }
     }

@@ -59,6 +59,8 @@ public class PlayerRepositoryDbImpl implements PlayerRepository {
                     .set(Players.PLAYERS.APPROVED, Boolean.TRUE.equals(entity.getApproved()))
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_FROM, entity.getTemporaryAccessFrom())
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_UNTIL, entity.getTemporaryAccessUntil())
+                    .set(Players.PLAYERS.PENDING_SECONDS, entity.pendingSecondsOrZero())
+                    .set(Players.PLAYERS.HAS_JOINED, Boolean.TRUE.equals(entity.getHasJoined()))
                     .onDuplicateKeyUpdate()
                     .set(Players.PLAYERS.NAME, entity.getName())
                     .set(Players.PLAYERS.VALID_UNTIL, entity.getValidUntil())
@@ -67,6 +69,8 @@ public class PlayerRepositoryDbImpl implements PlayerRepository {
                     .set(Players.PLAYERS.APPROVED, Boolean.TRUE.equals(entity.getApproved()))
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_FROM, entity.getTemporaryAccessFrom())
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_UNTIL, entity.getTemporaryAccessUntil())
+                    .set(Players.PLAYERS.PENDING_SECONDS, entity.pendingSecondsOrZero())
+                    .set(Players.PLAYERS.HAS_JOINED, Boolean.TRUE.equals(entity.getHasJoined()))
                     .execute();
         });
     }
@@ -91,6 +95,8 @@ public class PlayerRepositoryDbImpl implements PlayerRepository {
                     .set(Players.PLAYERS.APPROVED, Boolean.TRUE.equals(entity.getApproved()))
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_FROM, entity.getTemporaryAccessFrom())
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_UNTIL, entity.getTemporaryAccessUntil())
+                    .set(Players.PLAYERS.PENDING_SECONDS, entity.pendingSecondsOrZero())
+                    .set(Players.PLAYERS.HAS_JOINED, Boolean.TRUE.equals(entity.getHasJoined()))
                     .where(Players.PLAYERS.NAME.eq(name))
                     .execute();
             if (rowsAffected == 0) {
@@ -113,6 +119,8 @@ public class PlayerRepositoryDbImpl implements PlayerRepository {
                     .set(Players.PLAYERS.APPROVED, Boolean.TRUE.equals(entity.getApproved()))
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_FROM, entity.getTemporaryAccessFrom())
                     .set(Players.PLAYERS.TEMPORARY_ACCESS_UNTIL, entity.getTemporaryAccessUntil())
+                    .set(Players.PLAYERS.PENDING_SECONDS, entity.pendingSecondsOrZero())
+                    .set(Players.PLAYERS.HAS_JOINED, Boolean.TRUE.equals(entity.getHasJoined()))
                     .where(Players.PLAYERS.UUID.eq(uuid.toString()))
                     .execute();
             if (rowsAffected == 0) {
@@ -160,6 +168,8 @@ public class PlayerRepositoryDbImpl implements PlayerRepository {
             player.setApproved(after.getApproved());
             player.setTemporaryAccessFrom(after.getTemporaryAccessFrom());
             player.setTemporaryAccessUntil(after.getTemporaryAccessUntil());
+            player.setPendingSeconds(after.pendingSecondsOrZero());
+            player.setHasJoined(Boolean.TRUE.equals(after.getHasJoined()));
             if (current.isPresent()) {
                 player.setId(current.get().getId());
                 player.update();

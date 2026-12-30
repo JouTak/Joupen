@@ -1,0 +1,40 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-add-pending-pass-fields
+      author: joutak
+      changes:
+        - addColumn:
+            tableName: players
+            columns:
+              - column:
+                  name: pending_seconds
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: has_joined
+                  type: BOOLEAN
+        - update:
+            tableName: players
+            columns:
+              - column:
+                  name: has_joined
+                  valueBoolean: true
+            where: has_joined IS NULL AND uuid <> '00000000-0000-0000-0000-000000000000'
+        - update:
+            tableName: players
+            columns:
+              - column:
+                  name: has_joined
+                  valueBoolean: false
+            where: has_joined IS NULL
+        - addNotNullConstraint:
+            tableName: players
+            columnName: has_joined
+            columnDataType: BOOLEAN
+        - addDefaultValue:
+            tableName: players
+            columnName: has_joined
+            columnDataType: BOOLEAN
+            defaultValueBoolean: false
