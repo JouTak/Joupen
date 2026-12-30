@@ -38,6 +38,11 @@ databaseChangeLog:
             columnName: has_joined
             columnDataType: BOOLEAN
             defaultValueBoolean: false
+  - changeSet:
+      id: 005-migrate-legacy-pending-mysql
+      author: joutak
+      dbms: mariadb,mysql,h2
+      changes:
         - sql:
             sql: >
               UPDATE players
@@ -60,3 +65,30 @@ databaseChangeLog:
                 AND valid_until IS NOT NULL
                 AND last_prolong_date IS NULL
                 AND valid_until > CURRENT_TIMESTAMP
+  - changeSet:
+      id: 005-migrate-legacy-pending-postgres
+      author: joutak
+      dbms: postgresql
+      changes:
+        - sql:
+            sql: >
+              UPDATE players
+              SET pending_seconds = CAST(EXTRACT(EPOCH FROM (valid_until - last_prolong_date)) AS BIGINT),
+                  valid_until = NULL
+              WHERE has_joined = FALSE
+                AND uuid = '00000000-0000-0000-0000-000000000000'
+                AND pending_seconds = 0
+                AND valid_until IS NOT NULL
+                AND last_prolong_date IS NOT NULL
+                AND valid_until > last_prolong_date
+        - sql:
+            sql: >
+              UPDATE players
+              SET pending_seconds = CAST(EXTRACT(EPOCH FROM (valid_until - LOCALTIMESTAMP)) AS BIGINT),
+                  valid_until = NULL
+              WHERE has_joined = FALSE
+                AND uuid = '00000000-0000-0000-0000-000000000000'
+                AND pending_seconds = 0
+                AND valid_until IS NOT NULL
+                AND last_prolong_date IS NULL
+                AND valid_until > LOCALTIMESTAMP
