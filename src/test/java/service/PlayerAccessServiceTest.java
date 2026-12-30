@@ -9,6 +9,8 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlayerAccessServiceTest {
     private final PlayerAccessService service = new PlayerAccessService();
@@ -70,6 +72,36 @@ class PlayerAccessServiceTest {
         player.setTemporaryAccessUntil(now);
 
         assertEquals(AccessDecision.PASS_REQUIRED, service.evaluate(Optional.of(player), true, now));
+    }
+
+    @Test
+    void globalWindowAllowsApprovedNewAndExpiredPlayersWithoutBonus() {
+        PlayerEntity newPlayer = approvedPlayer();
+        assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(newPlayer), false, true, now));
+        assertFalse(service.shouldGrantTemporaryBonus(newPlayer, true, now));
+
+        PlayerEntity expiredPlayer = approvedPlayer();
+        expiredPlayer.setValidUntil(now.minusDays(1));
+        assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(expiredPlayer), true, true, now));
+        assertFalse(service.shouldGrantTemporaryBonus(expiredPlayer, true, now));
+    }
+
+    @Test
+    void globalWindowStillRequiresApproval() {
+        assertEquals(AccessDecision.APPROVAL_REQUIRED, service.evaluate(Optional.empty(), false, true, now));
+
+        PlayerEntity unapproved = approvedPlayer();
+        unapproved.setApproved(false);
+        assertEquals(AccessDecision.APPROVAL_REQUIRED, service.evaluate(Optional.of(unapproved), true, true, now));
+    }
+
+    @Test
+    void globalWindowGrantsBonusOnlyToPlayersWithActivePass() {
+        PlayerEntity activePassPlayer = approvedPlayer();
+        activePassPlayer.setValidUntil(now.plusDays(5));
+
+        assertEquals(AccessDecision.ALLOWED, service.evaluate(Optional.of(activePassPlayer), false, true, now));
+        assertTrue(service.shouldGrantTemporaryBonus(activePassPlayer, true, now));
     }
 
     private PlayerEntity approvedPlayer() {
