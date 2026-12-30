@@ -1,5 +1,7 @@
 package event;
 
+import net.kyori.adventure.text.Component;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.joupen.database.TransactionManager;
 import org.joupen.domain.OperationMetadata;
@@ -280,14 +282,14 @@ public class PlayerJoinEventTest extends BaseTest {
         when(playerRepository.findByUuid(playerUuid)).thenReturn(Optional.of(playerEntity));
         when(playerRepository.findByName(TEST_NAME)).thenReturn(Optional.of(playerEntity));
 
-        PlayerLoginEvent firstEvent = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
-        playerJoinEventHandler.playerJoinEvent(firstEvent);
+        PlayerLoginEvent firstLogin = loginEvent();
+        playerJoinEventHandler.playerJoinEvent(firstLogin);
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, firstLogin.getResult());
+        // Login alone (e.g. if another listener later rejects the login) must NOT grant the daily bonus
+        verify(playerRepository, never()).updateByName(any(), eq(TEST_NAME));
 
-        PlayerLoginEvent secondEvent = new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
-        playerJoinEventHandler.playerJoinEvent(secondEvent);
-
-        assertEquals(PlayerLoginEvent.Result.ALLOWED, firstEvent.getResult());
-        assertEquals(PlayerLoginEvent.Result.ALLOWED, secondEvent.getResult());
+        playerJoinEventHandler.onPlayerJoin(joinEvent());
+        playerJoinEventHandler.onPlayerJoin(joinEvent());
 
         ArgumentCaptor<PlayerEntity> playerCaptor = ArgumentCaptor.forClass(PlayerEntity.class);
         verify(playerRepository, times(1)).updateByName(playerCaptor.capture(), eq(TEST_NAME));
@@ -327,6 +329,7 @@ public class PlayerJoinEventTest extends BaseTest {
         PlayerLoginEvent firstNewbieLogin = loginEvent();
         handler.playerJoinEvent(firstNewbieLogin);
         assertEquals(PlayerLoginEvent.Result.ALLOWED, firstNewbieLogin.getResult());
+        handler.onPlayerJoin(joinEvent());
         PlayerEntity newbieAfter = realRepo.findByName(TEST_NAME).orElseThrow();
         assertEquals(player.getUniqueId(), newbieAfter.getUuid());
         assertNull(newbieAfter.getValidUntil());
@@ -338,21 +341,27 @@ public class PlayerJoinEventTest extends BaseTest {
         assertEquals(PlayerLoginEvent.Result.KICK_WHITELIST, afterCloseNoPass.getResult());
         assertTrue(afterCloseNoPass.getKickMessage().contains("нет активной проходки"));
 
-        // 4. Reopen event, give player active pass + personal window -> +1d once per day, no duplicate with personal window
+        // 4. Reopen event, give player active pass + personal window -> +1d only on actual PlayerJoinEvent, once per day
         windowService.open(day1, day1.plusDays(3), "Event 2", "Admin");
         ops.grant(TEST_NAME, Duration.ofDays(10), OperationType.PURCHASE, OperationMetadata.system("shop"), player.getUniqueId());
         ops.temporaryAccess(TEST_NAME, day1.minusHours(1), day1.plusDays(3), OperationMetadata.system("admin"));
         LocalDateTime baseValidUntil = realRepo.findByName(TEST_NAME).orElseThrow().getValidUntil();
 
-        PlayerLoginEvent day1First = loginEvent();
-        handler.playerJoinEvent(day1First);
-        assertEquals(PlayerLoginEvent.Result.ALLOWED, day1First.getResult());
+        // Login attempt without PlayerJoinEvent (e.g. rejected later) does NOT grant bonus
+        PlayerLoginEvent day1RejectedLater = loginEvent();
+        handler.playerJoinEvent(day1RejectedLater);
+        assertEquals(PlayerLoginEvent.Result.ALLOWED, day1RejectedLater.getResult());
+        assertEquals(baseValidUntil, realRepo.findByName(TEST_NAME).orElseThrow().getValidUntil());
+
+        // Actual join grants +1d
+        handler.onPlayerJoin(joinEvent());
         assertEquals(baseValidUntil.plusDays(1), realRepo.findByName(TEST_NAME).orElseThrow().getValidUntil());
 
         // Rejoin same day -> no second bonus
         PlayerLoginEvent day1Rejoin = loginEvent();
         handler.playerJoinEvent(day1Rejoin);
         assertEquals(PlayerLoginEvent.Result.ALLOWED, day1Rejoin.getResult());
+        handler.onPlayerJoin(joinEvent());
         assertEquals(baseValidUntil.plusDays(1), realRepo.findByName(TEST_NAME).orElseThrow().getValidUntil());
 
         // Close global window same day, personal window still active -> STILL no second bonus on same date
@@ -360,6 +369,7 @@ public class PlayerJoinEventTest extends BaseTest {
         PlayerLoginEvent day1PersonalOverlap = loginEvent();
         handler.playerJoinEvent(day1PersonalOverlap);
         assertEquals(PlayerLoginEvent.Result.ALLOWED, day1PersonalOverlap.getResult());
+        handler.onPlayerJoin(joinEvent());
         assertEquals(baseValidUntil.plusDays(1), realRepo.findByName(TEST_NAME).orElseThrow().getValidUntil());
 
         // Day 2 with global window -> gets +1d again, and days persist after closing
@@ -368,6 +378,7 @@ public class PlayerJoinEventTest extends BaseTest {
         PlayerLoginEvent day2Login = loginEvent();
         handler.playerJoinEvent(day2Login);
         assertEquals(PlayerLoginEvent.Result.ALLOWED, day2Login.getResult());
+        handler.onPlayerJoin(joinEvent());
         assertEquals(baseValidUntil.plusDays(2), realRepo.findByName(TEST_NAME).orElseThrow().getValidUntil());
 
         windowService.close("Done", "Admin");
@@ -376,5 +387,9 @@ public class PlayerJoinEventTest extends BaseTest {
 
     private PlayerLoginEvent loginEvent() {
         return new PlayerLoginEvent(player, "localhost", Objects.requireNonNull(player.getAddress()).getAddress());
+    }
+
+    private PlayerJoinEvent joinEvent() {
+        return new PlayerJoinEvent(player, Component.empty());
     }
 }

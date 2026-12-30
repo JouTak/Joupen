@@ -7,6 +7,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.joupen.domain.PlayerEntity;
 import org.joupen.domain.OperationMetadata;
@@ -136,11 +137,32 @@ public class PlayerJoinEventHandler implements Listener {
             }
         }
 
+        playerLoginEvent.allow();
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        try {
+            handleActualJoin(event.getPlayer());
+        } catch (RuntimeException e) {
+            log.error("Failed to grant daily temporary bonus for {}", event.getPlayer().getName(), e);
+        }
+    }
+
+    private void handleActualJoin(Player player) {
+        Optional<PlayerEntity> optionalEntity = playerRepository.findByUuid(player.getUniqueId());
+        if (optionalEntity.isEmpty()) {
+            optionalEntity = playerRepository.findByName(player.getName());
+        }
+        if (optionalEntity.isEmpty()) {
+            return;
+        }
+        PlayerEntity playerEntity = optionalEntity.get();
+        LocalDateTime now = LocalDateTime.now(clock);
+        boolean globalWindowActive = globalAccessWindowService != null && globalAccessWindowService.isActive(now);
         if (playerAccessService.shouldGrantTemporaryBonus(playerEntity, globalWindowActive, now)) {
             operations.bindOnTemporaryAccess(playerEntity.getName(), player.getUniqueId(), now);
         }
-
-        playerLoginEvent.allow();
     }
 
     /**
