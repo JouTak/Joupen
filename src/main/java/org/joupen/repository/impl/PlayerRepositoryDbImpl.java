@@ -191,6 +191,16 @@ public class PlayerRepositoryDbImpl implements PlayerRepository {
     }
 
     @Override
+    public Optional<PlayerOperation> findOperationByExternalKey(String externalKey) {
+        if (externalKey == null) return Optional.empty();
+        return transactionManager.executeInTransactionWithResult(txDsl ->
+                txDsl.selectFrom(PLAYER_OPERATIONS)
+                        .where(PLAYER_OPERATIONS.EXTERNAL_KEY.eq(externalKey))
+                        .fetchOptional(this::mapOperation)
+        );
+    }
+
+    @Override
     public List<PlayerOperation> findHistory(String name, int limit, int offset) {
         return transactionManager.executeInTransactionWithResult(txDsl -> txDsl.selectFrom(PLAYER_OPERATIONS)
                 .where(PLAYER_OPERATIONS.PLAYER_NAME.equalIgnoreCase(name)

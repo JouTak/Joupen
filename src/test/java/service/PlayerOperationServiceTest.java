@@ -193,6 +193,70 @@ class PlayerOperationServiceTest {
         assertEquals(now.plusDays(2), repo.findByUuid(uuid).orElseThrow().getValidUntil());
     }
 
+    @Test
+    void temporaryBonusExtendsActivePassOncePerDayWithoutMutatingWindow() {
+        UUID uuid = UUID.randomUUID();
+        service.grant("Player", Duration.ofDays(10), OperationType.PURCHASE, metadata, uuid);
+        service.temporaryAccess("Player", now.minusHours(1), now.plusDays(3), metadata);
+
+        var day1First = service.bindOnTemporaryAccess("Player", uuid, now);
+        var day1Second = at("2026-08-01T23:00:00Z").bindOnTemporaryAccess("Player", uuid, LocalDateTime.of(2026, 8, 1, 23, 0));
+        var day2 = at("2026-08-02T00:05:00Z").bindOnTemporaryAccess("Player", uuid, LocalDateTime.of(2026, 8, 2, 0, 5));
+
+        assertTrue(day1First.applied());
+        assertFalse(day1Second.applied());
+        assertEquals(day1First.operation().getId(), day1Second.operation().getId());
+        assertTrue(day2.applied());
+
+        PlayerEntity player = repo.findByName("Player").orElseThrow();
+        assertEquals(now.plusDays(12), player.getValidUntil());
+        assertEquals(now.minusHours(1), player.getTemporaryAccessFrom());
+        assertEquals(now.plusDays(3), player.getTemporaryAccessUntil());
+        assertThrows(OperationException.class, () -> service.undo("Player", day1First.operation().getId(), metadata));
+    }
+
+    @Test
+    void temporaryBonusStartsFromNowWhenPassIsMissingOrExpired() {
+        UUID newPlayerUuid = UUID.randomUUID();
+        service.approval("NewPlayer", true, metadata);
+        var newResult = service.bindOnTemporaryAccess("NewPlayer", newPlayerUuid, now);
+        assertTrue(newResult.applied());
+        assertEquals(now.plusDays(1), repo.findByName("NewPlayer").orElseThrow().getValidUntil());
+        assertNull(repo.findByName("NewPlayer").orElseThrow().getTemporaryAccessFrom());
+
+        UUID expiredUuid = UUID.randomUUID();
+        service.grant("ExpiredPlayer", Duration.ofDays(2), OperationType.GIFT, metadata, expiredUuid);
+        LocalDateTime later = LocalDateTime.of(2026, 8, 10, 15, 30);
+        var expiredResult = at("2026-08-10T15:30:00Z").bindOnTemporaryAccess("ExpiredPlayer", expiredUuid, later);
+        assertTrue(expiredResult.applied());
+        assertEquals(later.plusDays(1), repo.findByName("ExpiredPlayer").orElseThrow().getValidUntil());
+    }
+
+    @Test
+    void temporaryBonusDeduplicatesLegacyRequestAndNameChangeOnSameDay() {
+        UUID uuid = UUID.randomUUID();
+        service.grant("OldName", Duration.ofDays(5), OperationType.PURCHASE, metadata, uuid);
+        String externalId = uuid + ":" + now.toLocalDate();
+        OperationMetadata legacyMetadata = new OperationMetadata(null, "temporary-login", "OldName", externalId);
+        var legacy = repo.applyOperation("OldName", legacyMetadata, "oldname:WINDOW_JOIN:" + externalId,
+                (current, history) -> {
+                    PlayerEntity after = current.map(org.joupen.domain.PlayerOperation::snapshot).orElseThrow();
+                    after.setValidUntil(after.getValidUntil().plusDays(1));
+                    return org.joupen.domain.PlayerOperation.builder()
+                            .type(OperationType.TEMPORARY_BONUS)
+                            .durationSeconds(86400)
+                            .occurredAt(now)
+                            .before(current.orElse(null))
+                            .after(after)
+                            .build();
+                });
+
+        var repeat = service.bindOnTemporaryAccess("NewName", uuid, now.plusHours(2));
+        assertFalse(repeat.applied());
+        assertEquals(legacy.operation().getId(), repeat.operation().getId());
+        assertEquals(now.plusDays(6), repo.findByName("OldName").orElseThrow().getValidUntil());
+    }
+
     private PlayerOperationService at(String instant) {
         return new PlayerOperationService(repo, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
     }
